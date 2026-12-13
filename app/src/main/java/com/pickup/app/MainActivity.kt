@@ -701,6 +701,7 @@ class MainActivity : Activity() {
             r.addView(TextView(this).apply { text = label; textSize = 14f; setTextColor(if (ok) cText else cBad) })
             statusBox.addView(r)
         }
+        val voice = Store.sp(this).getString("voice_last", "") ?: ""
         val vTxt = when {
             voice == "ok" -> "Last real call: voice assistant started"
             voice.isBlank() -> "No real call yet (voice not verified)"
