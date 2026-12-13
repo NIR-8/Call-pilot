@@ -103,8 +103,6 @@ class PickupWidget : AppWidgetProvider() {
             v.setInt(R.id.busy, "setBackgroundResource", if (active) R.drawable.busy_on_bg else R.drawable.busy_bg)
             v.setOnClickPendingIntent(R.id.busy, PendingIntent.getActivity(c, 89,
                 Intent(c, BusyTimeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), FLAGS))
-            v.setOnClickPendingIntent(R.id.mic, PendingIntent.getActivity(c, 90,
-                Intent(c, VoiceActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), FLAGS))
             return v
         }
 
