@@ -52,9 +52,25 @@ jobs:
         run: |
           test -f app/build.gradle.kts
           test -f app/src/main/AndroidManifest.xml
-          test -f app/debug.keystore
+          test ! -f app/debug.keystore
+
+      - name: Restore private signing key for main releases
+        if: github.ref == 'refs/heads/main'
+        env:
+          PICKUP_KEYSTORE_BASE64: ${{ secrets.PICKUP_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$PICKUP_KEYSTORE_BASE64"
+          mkdir -p app/signing
+          printf '%s' "$PICKUP_KEYSTORE_BASE64" | base64 --decode > app/signing/pickup-release.jks
+          test -s app/signing/pickup-release.jks
+          echo "PICKUP_SIGNING_ENABLED=true" >> "$GITHUB_ENV"
+          echo "PICKUP_KEYSTORE_PATH=$GITHUB_WORKSPACE/app/signing/pickup-release.jks" >> "$GITHUB_ENV"
 
       - name: Build debug APK
+        env:
+          PICKUP_KEYSTORE_PASSWORD: ${{ secrets.PICKUP_KEYSTORE_PASSWORD }}
+          PICKUP_KEY_ALIAS: ${{ secrets.PICKUP_KEY_ALIAS }}
+          PICKUP_KEY_PASSWORD: ${{ secrets.PICKUP_KEY_PASSWORD }}
         run: gradle --no-daemon --stacktrace assembleDebug
 
       - name: Upload APK artifact
