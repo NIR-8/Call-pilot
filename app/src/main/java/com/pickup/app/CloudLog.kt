@@ -132,20 +132,22 @@ object CloudLog {
                     if (result.first == 200) { auth = JSONObject(result.second); authPw = password }
                 }
                 val signed = auth ?: throw IllegalArgumentException("Vault ID or password is incorrect.")
-                // Keep an existing encryption key and salt untouched so existing call logs remain decryptable.
-                var key = loadLocalSecret(app, "cl_key")
-                var salt = Store.sp(app).getString("cl_salt", "") ?: ""
-                if (key.isNullOrBlank() || salt.isBlank()) {
-                    val saltBytes = ("nir8-pickup-log-v1:" + u).toByteArray(Charsets.UTF_8)
-                    val spec = PBEKeySpec(password.toCharArray(), saltBytes, ITER, 256)
-                    key = b64(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded)
-                    spec.clearPassword()
-                    salt = b64(saltBytes)
-                    val sealedKey = sealLocalSecret(key)
-                    Store.sp(app).edit().putString("cl_salt", salt)
-                        .putString("cl_key_enc", sealedKey.first).putString("cl_key_iv", sealedKey.second)
-                        .remove("cl_key").apply()
+                val oldKeyText = loadLocalSecret(app, "cl_key")
+                val oldSalt = Store.sp(app).getString("cl_salt", "") ?: ""
+                val saltBytes = ("nir8-pickup-log-v1:" + u).toByteArray(Charsets.UTF_8)
+                val salt = b64(saltBytes)
+                val spec = PBEKeySpec(password.toCharArray(), saltBytes, ITER, 256)
+                val key = b64(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded)
+                spec.clearPassword()
+                val newKey = Base64.decode(key, Base64.NO_WRAP)
+                val bearer = signed.getString("idToken")
+                if (oldKeyText != null && oldSalt.isNotBlank() && oldSalt != salt) {
+                    migrateLegacyCallLogs(app, bearer, Base64.decode(oldKeyText, Base64.NO_WRAP), newKey, salt)
+                    migrateQueuedCallLogs(app, Base64.decode(oldKeyText, Base64.NO_WRAP), newKey, salt)
                 }
+                val sealedKey = sealLocalSecret(key)
+                Store.sp(app).edit().putString("cl_salt", salt).putString("cl_key_enc", sealedKey.first)
+                    .putString("cl_key_iv", sealedKey.second).remove("cl_key").apply()
                 val sealedPassword = sealLocalSecret(authPw)
                 Store.sp(app).edit().putString("cl_pw_enc", sealedPassword.first)
                     .putString("cl_pw_iv", sealedPassword.second).putString("cl_auth_email", email)
@@ -159,6 +161,62 @@ object CloudLog {
                 done(sent, if (sent) "Pickup connected with OneVault." else "Vault sign-in succeeded, but Firestore rejected the call-log test. Publish the updated OneVault rules.")
             } catch (e: Exception) { done(false, e.message ?: "Vault connection failed.") }
         }.start()
+    }
+
+
+    private fun decryptWithKey(key: ByteArray, data: String): String {
+        val raw = Base64.decode(data, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, raw.copyOfRange(0, 12)))
+        return String(cipher.doFinal(raw, 12, raw.size - 12), Charsets.UTF_8)
+    }
+    private fun encryptWithKey(key: ByteArray, plain: String): String {
+        val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
+        return b64(iv + cipher.doFinal(plain.toByteArray(Charsets.UTF_8)))
+    }
+    private fun migrateQueuedCallLogs(c: Context, oldKey: ByteArray, newKey: ByteArray, salt: String) {
+        val sp = Store.sp(c)
+        val old = (sp.getString("cl_queue", "") ?: "").split("\n").filter { it.isNotBlank() }
+        val next = old.map { line ->
+            val p = line.split("|")
+            if (p.size != 3) line else try {
+                p[0] + "|" + salt + "|" + encryptWithKey(newKey, decryptWithKey(oldKey, p[2]))
+            } catch (_: Exception) { line }
+        }
+        sp.edit().putString("cl_queue", next.joinToString("\n")).apply()
+    }
+    private fun migrateLegacyCallLogs(c: Context, bearer: String, oldKey: ByteArray, newKey: ByteArray, salt: String) {
+        var page = ""
+        do {
+            val url = "https://firestore.googleapis.com/v1/projects/" + PROJECT + "/databases/(default)/documents/calllogs?pageSize=300" +
+                (if (page.isBlank()) "" else "&pageToken=" + java.net.URLEncoder.encode(page, "UTF-8"))
+            val (code, body) = get(url, bearer)
+            if (code != 200) throw IllegalStateException("Could not read old encrypted call logs (HTTP " + code + ").")
+            val result = JSONObject(body)
+            val docs = result.optJSONArray("documents") ?: JSONArray()
+            val writes = JSONArray()
+            for (i in 0 until docs.length()) {
+                val d = docs.getJSONObject(i)
+                val fields = d.optJSONObject("fields") ?: continue
+                val oldSalt = fields.optJSONObject("salt")?.optString("stringValue", "") ?: ""
+                val data = fields.optJSONObject("data")?.optString("stringValue", "") ?: ""
+                if (data.isBlank() || oldSalt == salt) continue
+                val plain = decryptWithKey(oldKey, data)
+                val typed = JSONObject()
+                    .put("ts", fields.optJSONObject("ts") ?: JSONObject().put("integerValue", System.currentTimeMillis().toString()))
+                    .put("salt", JSONObject().put("stringValue", salt))
+                    .put("data", JSONObject().put("stringValue", encryptWithKey(newKey, plain)))
+                fields.optJSONObject("pinned")?.let { typed.put("pinned", it) }
+                writes.put(JSONObject().put("update", JSONObject().put("name", d.getString("name")).put("fields", typed)))
+            }
+            if (writes.length() > 0) {
+                val resultCode = commit(writes, bearer)
+                if (resultCode !in listOf(200, 201)) throw IllegalStateException("Could not re-encrypt old call logs (HTTP " + resultCode + ").")
+            }
+            page = result.optString("nextPageToken", "")
+        } while (page.isNotBlank())
     }
 
     private fun authRequest(email: String, password: String): Pair<Int, String> {
