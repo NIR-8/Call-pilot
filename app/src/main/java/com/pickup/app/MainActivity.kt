@@ -537,7 +537,7 @@ class MainActivity : Activity() {
             if (id.isBlank() || pass.isBlank()) { clInfo.text = "Enter your Vault ID and password."; return@btn }
             clInfo.text = "Connecting securely…"
             CloudLog.setupVault(this, id, pass) { ok, msg ->
-                runOnUiThread { clInfo.text = msg; if (ok) vaultPassword.setText("") }
+                runOnUiThread { clInfo.text = msg; if (ok) vaultPassword.setText(""); updateVaultStatusBadge() }
             }
         }, lp(t = 8))
         cl.addView(btn("Create Vault ID") {
