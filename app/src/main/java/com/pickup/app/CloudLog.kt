@@ -198,9 +198,8 @@ object CloudLog {
         val old = (sp.getString("cl_queue", "") ?: "").split("\n").filter { it.isNotBlank() }
         val next = old.map { line ->
             val p = line.split("|")
-            if (p.size != 3) line else try {
-                p[0] + "|" + salt + "|" + encryptWithKey(newKey, decryptWithKey(oldKey, p[2]))
-            } catch (_: Exception) { line }
+            if (p.size != 3) line
+            else p[0] + "|" + salt + "|" + encryptWithKey(newKey, decryptWithKey(oldKey, p[2]))
         }
         sp.edit().putString("cl_queue", next.joinToString("\n")).apply()
     }
