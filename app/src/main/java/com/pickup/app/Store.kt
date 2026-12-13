@@ -275,12 +275,6 @@ object Store {
             val p = it.split("|", limit = 3)
             if (p.size == 3) Triple(p[0].toLongOrNull() ?: 0L, p[1], p[2]) else null
         }
-    fun handledPinned(c: Context, time:Long):Boolean = (sp(c).getString("handled_pins","") ?: "").split(",").contains(time.toString())
-    fun pinHandled(c:Context,time:Long,pinned:Boolean) {
-        val ids=(sp(c).getString("handled_pins","") ?: "").split(",").filter { it.isNotBlank() }.toMutableSet()
-        if(pinned) ids.add(time.toString()) else ids.remove(time.toString())
-        sp(c).edit().putString("handled_pins",ids.joinToString(",")).apply()
-    }
 
     fun log(c: Context, line: String) {
         val t = SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(Date())
