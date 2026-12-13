@@ -219,6 +219,62 @@ object CloudLog {
         } while (page.isNotBlank())
     }
 
+
+    private fun decryptWithKey(key: ByteArray, data: String): String {
+        val raw = Base64.decode(data, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, raw.copyOfRange(0, 12)))
+        return String(cipher.doFinal(raw, 12, raw.size - 12), Charsets.UTF_8)
+    }
+    private fun encryptWithKey(key: ByteArray, plain: String): String {
+        val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
+        return b64(iv + cipher.doFinal(plain.toByteArray(Charsets.UTF_8)))
+    }
+    private fun migrateQueuedCallLogs(c: Context, oldKey: ByteArray, newKey: ByteArray, salt: String) {
+        val sp = Store.sp(c)
+        val old = (sp.getString("cl_queue", "") ?: "").split("\n").filter { it.isNotBlank() }
+        val next = old.map { line ->
+            val p = line.split("|")
+            if (p.size != 3) line else try {
+                p[0] + "|" + salt + "|" + encryptWithKey(newKey, decryptWithKey(oldKey, p[2]))
+            } catch (_: Exception) { line }
+        }
+        sp.edit().putString("cl_queue", next.joinToString("\n")).apply()
+    }
+    private fun migrateLegacyCallLogs(bearer: String, oldKey: ByteArray, newKey: ByteArray, salt: String) {
+        var page = ""
+        do {
+            val url = "https://firestore.googleapis.com/v1/projects/" + PROJECT + "/databases/(default)/documents/calllogs?pageSize=300" +
+                (if (page.isBlank()) "" else "&pageToken=" + java.net.URLEncoder.encode(page, "UTF-8"))
+            val (code, body) = get(url, bearer)
+            if (code != 200) throw IllegalStateException("Could not read old encrypted call logs (HTTP " + code + ").")
+            val result = JSONObject(body)
+            val docs = result.optJSONArray("documents") ?: JSONArray()
+            val writes = JSONArray()
+            for (i in 0 until docs.length()) {
+                val d = docs.getJSONObject(i)
+                val fields = d.optJSONObject("fields") ?: continue
+                val oldSalt = fields.optJSONObject("salt")?.optString("stringValue", "") ?: ""
+                val data = fields.optJSONObject("data")?.optString("stringValue", "") ?: ""
+                if (data.isBlank() || oldSalt == salt) continue
+                val plain = decryptWithKey(oldKey, data)
+                val typed = JSONObject()
+                    .put("ts", fields.optJSONObject("ts") ?: JSONObject().put("integerValue", System.currentTimeMillis().toString()))
+                    .put("salt", JSONObject().put("stringValue", salt))
+                    .put("data", JSONObject().put("stringValue", encryptWithKey(newKey, plain)))
+                fields.optJSONObject("pinned")?.let { typed.put("pinned", it) }
+                writes.put(JSONObject().put("update", JSONObject().put("name", d.getString("name")).put("fields", typed)))
+            }
+            if (writes.length() > 0) {
+                val resultCode = commit(writes, bearer)
+                if (resultCode !in listOf(200, 201)) throw IllegalStateException("Could not re-encrypt old call logs (HTTP " + resultCode + ").")
+            }
+            page = result.optString("nextPageToken", "")
+        } while (page.isNotBlank())
+    }
+
     private fun authRequest(email: String, password: String): Pair<Int, String> {
         val body = JSONObject().put("email", email).put("password", password).put("returnSecureToken", true).toString()
         return post("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + API_KEY, body, null)
