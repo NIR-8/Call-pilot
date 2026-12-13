@@ -56,8 +56,16 @@ object Store {
         } catch (_: Exception) { false }
     }
 
-    fun isVip(c: Context, number: String): Boolean = inContactsGroup(c, number, setOf("vip", "vips"))
-    fun isCoworker(c: Context, number: String): Boolean = inContactsGroup(c, number, setOf("coworker", "coworkers"))
+    // VIP and coworker membership is managed in Pickup itself, not inferred from OEM-specific
+    // Contacts groups/labels (which are inconsistent across Google Contacts and manufacturers).
+    fun isVip(c: Context, number: String): Boolean {
+        val wanted = key(number)
+        return wanted.isNotEmpty() && vips(c).any { key(it.first) == wanted }
+    }
+    fun isCoworker(c: Context, number: String): Boolean {
+        val wanted = key(number)
+        return wanted.isNotEmpty() && coworkers(c).any { key(it.first) == wanted }
+    }
 
     private fun saveVips(c: Context, l: List<Pair<String, String>>) =
         sp(c).edit().putString("vips", l.joinToString("\n") { "${it.first}|${it.second}" }).apply()

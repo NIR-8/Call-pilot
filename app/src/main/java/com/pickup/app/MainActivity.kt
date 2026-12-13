@@ -381,8 +381,8 @@ class MainActivity : Activity() {
         val steps = listOf<Pair<String, () -> Unit>>(
             "1. Grant permissions" to {
                 requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.SEND_SMS,
-                    Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.POST_NOTIFICATIONS,
-                    Manifest.permission.READ_CALL_LOG), 1)
+                    Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.READ_PHONE_STATE,
+                    Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.READ_CALL_LOG), 1)
             },
             "2. Set as call screening app" to {
                 startActivityForResult(getSystemService(RoleManager::class.java).createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING), 2)
@@ -402,8 +402,10 @@ class MainActivity : Activity() {
 
         // ---------- call rules ----------
         val rules = card("Call rules")
-        rules.addView(tv("Contact groups", 14f, cPrimaryDark, true), lp(t = 8))
-        rules.addView(tv("PICKUP automatically reads your phone's Contacts groups: VIPs keep VIP treatment, and Coworkers receive rotating humorous replies for missed calls, silent/vibrate mode and Busy mode. Manage membership in your Contacts app; no duplicate lists are needed here.", 12f, cMuted), lp(t = 4))
+        rules.addView(tv("VIPs and coworkers", 14f, cPrimaryDark, true), lp(t = 8))
+        rules.addView(tv("Manage these lists directly in Pickup. Choose people from your contacts; no special Contacts groups or labels are required.", 12f, cMuted), lp(t = 4))
+        rules.addView(btn("Manage VIP callers") { managePeople(true) }, lp(t = 8))
+        rules.addView(btn("Manage coworkers") { managePeople(false) }, lp(t = 6))
         space(rules, 6)
         rules.addView(sw("VIP calls ring normally", "vipring", true, "Skips the voice assistant"))
         rules.addView(sw("Text VIPs when I'm at work", "viptext", true, "VIPs still ring through, and also get your shift message (once per 3 hours). Not sent in busy mode"))
@@ -619,14 +621,59 @@ class MainActivity : Activity() {
         else { pendingCall = n; requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), 77) }
     }
 
+    private var pendingPeopleIsVip = true
+
+    private fun managePeople(isVip: Boolean) {
+        val entries = if (isVip) Store.vips(this) else Store.coworkers(this)
+        val title = if (isVip) "VIP callers" else "Coworkers"
+        val labels = entries.map { (number, name) -> "$name  •  $number" }.toTypedArray()
+        val builder = android.app.AlertDialog.Builder(this).setTitle(title)
+        if (labels.isEmpty()) builder.setMessage("No one added yet.")
+        else builder.setItems(labels) { _, which ->
+            val key = entries[which].first
+            if (isVip) Store.removeVip(this, key) else Store.removeCoworker(this, key)
+            managePeople(isVip)
+        }
+        builder.setPositiveButton("Add from contacts") { _, _ ->
+            pendingPeopleIsVip = isVip
+            val pick = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
+            startActivityForResult(pick, 78)
+        }
+        builder.setNegativeButton("Close", null).show()
+    }
+
+    @Deprecated("Legacy contact picker result callback")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 78 && resultCode == Activity.RESULT_OK && data?.data != null) {
+            try {
+                contentResolver.query(data.data!!,
+                    arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
+                    null, null, null)?.use { cur ->
+                    if (cur.moveToFirst()) {
+                        val name = cur.getString(0).orEmpty().ifBlank { "Contact" }
+                        val number = cur.getString(1).orEmpty()
+                        if (pendingPeopleIsVip) Store.addVip(this, number, name)
+                        else Store.addCoworker(this, number, name)
+                        Toast.makeText(this, "$name added to " + if (pendingPeopleIsVip) "VIPs" else "coworkers", Toast.LENGTH_SHORT).show()
+                        managePeople(pendingPeopleIsVip)
+                    }
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this, "Could not read that contact. Check Contacts permission.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 77 && pendingCall.isNotEmpty()) {
             val n = pendingCall; pendingCall = ""
             val uri = Uri.parse("tel:" + Uri.encode(n))
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) startActivity(Intent(Intent.ACTION_CALL, uri))
-            else startActivity(Intent(Intent.ACTION_DIAL, uri))   // permission refused: open the dialer instead
+            else startActivity(Intent(Intent.ACTION_DIAL, uri))
         }
+        if (requestCode == 1) refreshStatus()
     }
     /** Lets you tick which apps get announced. */
     private fun pickApps(done: () -> Unit) {
