@@ -145,6 +145,14 @@ object CloudLog {
                     migrateLegacyCallLogs(app, bearer, Base64.decode(oldKeyText, Base64.NO_WRAP), newKey, salt)
                     migrateQueuedCallLogs(app, Base64.decode(oldKeyText, Base64.NO_WRAP), newKey, salt)
                 }
+                val uid = signed.getString("localId")
+                val markerName = "projects/" + PROJECT + "/databases/(default)/documents/users/" + uid + "/apps/pickup/settings/main"
+                val marker = JSONObject().put("name", markerName).put("fields", JSONObject()
+                    .put("encryptionVersion", JSONObject().put("integerValue", "1"))
+                    .put("callLogsMigrated", JSONObject().put("booleanValue", true))
+                    .put("updatedAt", JSONObject().put("integerValue", System.currentTimeMillis().toString())))
+                val markerCode = commit(JSONArray().put(JSONObject().put("update", marker)), bearer)
+                if (markerCode !in listOf(200, 201)) throw IllegalStateException("Could not save the Pickup Vault migration status (HTTP " + markerCode + ").")
                 val sealedKey = sealLocalSecret(key)
                 Store.sp(app).edit().putString("cl_salt", salt).putString("cl_key_enc", sealedKey.first)
                     .putString("cl_key_iv", sealedKey.second).remove("cl_key").apply()
