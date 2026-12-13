@@ -31,8 +31,8 @@ object CloudLog {
     private const val EMAIL = "phone@calls.nir8.invalid"
     private const val ITER = 600_000
     private val lock = Any()
-    private var token = ""
-    private var tokenExp = 0L
+    @Volatile private var token = ""
+    @Volatile private var tokenExp = 0L
     private val pollLock = Any()
     @Volatile private var lastGetCode = 0
     private var lastLive = 0L
@@ -238,7 +238,6 @@ object CloudLog {
                     fields.optJSONObject("ts")?.let { typed.put("ts", it) }
                     typed.put("salt", JSONObject().put("stringValue", salt))
                     typed.put("data", JSONObject().put("stringValue", encryptWithKey(newKey, plain)))
-                    fields.optJSONObject("pinned")?.let { typed.put("pinned", it) }
                     writes.put(JSONObject().put("update", JSONObject().put("name", d.getString("name")).put("fields", typed)))
                 }
                 if (writes.length() > 0) {
@@ -272,38 +271,7 @@ object CloudLog {
         return post("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + API_KEY, body, null)
     }
 
-    /** Derives the encryption key and stores it and the account password encrypted by Android Keystore. */
-    fun setup(c: Context, pass: String, done: (Boolean, String) -> Unit) {
-        val app = c.applicationContext
-        Thread {
-            var ok = false
-            var msg = ""
-            try {
-                val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
-                val key = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-                    .generateSecret(PBEKeySpec(pass.toCharArray(), salt, ITER, 256)).encoded
-                val sealedKey = sealLocalSecret(b64(key))
-                val sealedPassword = sealLocalSecret(pass)
-                Store.sp(app).edit().putString("cl_salt", b64(salt))
-                    .putString("cl_key_enc", sealedKey.first).putString("cl_key_iv", sealedKey.second)
-                    .putString("cl_pw_enc", sealedPassword.first).putString("cl_pw_iv", sealedPassword.second)
-                    .remove("cl_key").remove("cl_pw").putBoolean("cloud_log", true).apply()
-                token = ""
-                if (signIn(app) == null) {
-                    msg = "Saved, but sign-in failed. Check your internet, and that the phone account in Firebase uses this same password."
-                } else {
-                    enqueue(app, "Call log connected")
-                    if (flush(app)) {
-                        ok = true; msg = "Connected. Open your calls page and unlock it with this password."
-                        Heartbeat.schedule(app)
-                        heartbeat(app)
-                    }
-                    else msg = "Signed in, but the test entry was not accepted. Publish the new Firestore rules, then try again."
-                }
-            } catch (e: Exception) { msg = "Failed: " + e.javaClass.simpleName }
-            done(ok, msg)
-        }.start()
-    }
+    // Legacy passphrase-as-Firebase-password setup removed. New connections must use setupVault().
 
     /** Offline mode just ended: send everything that was kept on the phone. */
     fun sendQueued(c: Context) {
@@ -370,7 +338,7 @@ object CloudLog {
                 val (code, _) = post("https://firestore.googleapis.com/v1/projects/$PROJECT/databases/(default)/documents/calllogs", body, tk)
                 if (code == 200) { q.removeAt(0); continue }
                 allOk = false
-                if (code == 401) token = ""
+                if (code == 401) synchronized(lock) { token = ""; tokenExp = 0L }
                 if (code in 400..499 && code != 401 && code != 429) q.removeAt(0) else break   // rejected for good: drop; otherwise retry later
             }
             Store.sp(c).edit().putString("cl_queue", q.joinToString("\n")).apply()
@@ -460,11 +428,22 @@ fun fastPoll(c: Context): Boolean {
                 items.add(j.optLong("t", 0L) to j)
             } catch (e: Exception) { diag(c, "Command ignored: could not decrypt it. The website passphrase must be the same as in the app.") }
         }
+        // Delete the fetched command documents successfully BEFORE executing them.
+        // This is at-most-once delivery: a failed delete never executes the command twice
+        // on the next poll. A process death after deletion can drop that command, which is
+        // safer than replaying SMS/call actions.
+        if (dels.length() > 0) {
+            val deleteCode = commit(dels, tk)
+            if (deleteCode !in listOf(200, 201)) {
+                setDiag(c, "Could not claim commands (HTTP $deleteCode); nothing was executed")
+                diag(c, "Remote commands were not run because their one-time claim failed (HTTP $deleteCode).")
+                return false
+            }
+        }
         items.sortBy { it.first }   // "30 min" then "I'm back" must run in that order
         for ((_, j) in items) {
             try { if (runCommand(c, j)) applied = true } catch (e: Exception) { }
         }
-        if (dels.length() > 0) commit(dels, tk)
         return applied
     }
 
@@ -536,22 +515,24 @@ fun fastPoll(c: Context): Boolean {
         post("https://firestore.googleapis.com/v1/projects/$PROJECT/databases/(default)/documents:commit",
             JSONObject().put("writes", writes).toString(), tk).first
 
-    private fun signIn(c: Context): String? {
-        if (token.isNotEmpty() && System.currentTimeMillis() < tokenExp - 60_000) return token
-        val pw = loadLocalSecret(c, "cl_pw") ?: return null
+    private fun signIn(c: Context): String? = synchronized(lock) {
+        if (token.isNotEmpty() && System.currentTimeMillis() < tokenExp - 60_000) return@synchronized token
+        val pw = loadLocalSecret(c, "cl_pw") ?: return@synchronized null
         val email = Store.sp(c).getString("cl_auth_email", EMAIL) ?: EMAIL
         val body = JSONObject().put("email", email).put("password", pw).put("returnSecureToken", true).toString()
         val (code, txt) = post("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=$API_KEY", body, null)
-        if (code != 200) return null
+        if (code != 200) return@synchronized null
         val j = JSONObject(txt)
-        token = j.getString("idToken")
-        tokenExp = System.currentTimeMillis() + (j.optString("expiresIn", "3600").toLongOrNull() ?: 3600L) * 1000
-        return token
+        val nextToken = j.getString("idToken")
+        val nextExpiry = System.currentTimeMillis() + (j.optString("expiresIn", "3600").toLongOrNull() ?: 3600L) * 1000
+        tokenExp = nextExpiry
+        token = nextToken
+        nextToken
     }
 
     /**
-     * Expire unpinned call-log documents older than six days. The phone account
-     * sees only encrypted payloads and non-sensitive timestamp/pin metadata.
+     * Expire call-log documents older than six days. The phone account
+     * sees only encrypted payloads and non-sensitive timestamps.
      */
     private fun trimOldLogs(c: Context, bearer: String) = synchronized(pruneLock) {
         val now = System.currentTimeMillis()
@@ -571,8 +552,7 @@ fun fastPoll(c: Context): Boolean {
                     val item = docs.optJSONObject(i) ?: continue
                     val fields = item.optJSONObject("fields") ?: continue
                     val ts = fields.optJSONObject("ts")?.optString("integerValue")?.toLongOrNull() ?: continue
-                    val pinned = fields.optJSONObject("pinned")?.optBoolean("booleanValue", false) ?: false
-                    if (ts < cutoff && !pinned) {
+                    if (ts < cutoff) {
                         val name = item.optString("name")
                         val prefix = "projects/" + PROJECT + "/databases/(default)/documents/calllogs/"
                         if (name.startsWith(prefix)) {
