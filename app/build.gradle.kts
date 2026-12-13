@@ -8,6 +8,7 @@ android {
         signingConfigs {
             create("pickupPrivate") {
                 storeFile = file(System.getenv("PICKUP_KEYSTORE_PATH") ?: error("PICKUP_KEYSTORE_PATH is required"))
+                storeType = "PKCS12"
                 storePassword = System.getenv("PICKUP_KEYSTORE_PASSWORD") ?: error("PICKUP_KEYSTORE_PASSWORD is required")
                 keyAlias = System.getenv("PICKUP_KEY_ALIAS") ?: error("PICKUP_KEY_ALIAS is required")
                 keyPassword = System.getenv("PICKUP_KEY_PASSWORD") ?: error("PICKUP_KEY_PASSWORD is required")
