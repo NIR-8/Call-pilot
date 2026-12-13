@@ -245,29 +245,6 @@ object CloudLog {
     }
 
 
-    private fun decryptWithKey(key: ByteArray, data: String): String {
-        val raw = Base64.decode(data, Base64.NO_WRAP)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, raw.copyOfRange(0, 12)))
-        return String(cipher.doFinal(raw, 12, raw.size - 12), Charsets.UTF_8)
-    }
-    private fun encryptWithKey(key: ByteArray, plain: String): String {
-        val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
-        return b64(iv + cipher.doFinal(plain.toByteArray(Charsets.UTF_8)))
-    }
-    private fun migrateQueuedCallLogs(c: Context, oldKey: ByteArray, newKey: ByteArray, salt: String) {
-        val sp = Store.sp(c)
-        val old = (sp.getString("cl_queue", "") ?: "").split("\n").filter { it.isNotBlank() }
-        val next = old.map { line ->
-            val p = line.split("|")
-            if (p.size != 3) line else try {
-                p[0] + "|" + salt + "|" + encryptWithKey(newKey, decryptWithKey(oldKey, p[2]))
-            } catch (_: Exception) { line }
-        }
-        sp.edit().putString("cl_queue", next.joinToString("\n")).apply()
-    }
     private fun authRequest(email: String, password: String): Pair<Int, String> {
         val body = JSONObject().put("email", email).put("password", password).put("returnSecureToken", true).toString()
         return post("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + API_KEY, body, null)
