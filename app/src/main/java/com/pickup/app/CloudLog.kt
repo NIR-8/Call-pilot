@@ -115,6 +115,8 @@ object CloudLog {
                 require(password.isNotEmpty()) { "Enter your Vault password." }
                 var email = u + "@vault.nir8.invalid"
                 var authPw = ""
+                var v2Password = ""
+                var authVersion = 0
                 var auth: JSONObject? = null
                 for (version in listOf(2, 1)) {
                     val label = if (version == 1) "nir8-vault-auth:" else "nir8-vault-auth2:"
@@ -122,8 +124,9 @@ object CloudLog {
                     val spec = PBEKeySpec(password.toCharArray(), (label + u).toByteArray(Charsets.UTF_8), iter, 256)
                     val candidate = b64(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded)
                     spec.clearPassword()
+                    if (version == 2) v2Password = candidate
                     val result = authRequest(email, candidate)
-                    if (result.first == 200) { auth = JSONObject(result.second); authPw = candidate; break }
+                    if (result.first == 200) { auth = JSONObject(result.second); authPw = candidate; authVersion = version; break }
                     if (result.first !in listOf(400, 401)) throw IllegalStateException("Vault sign-in failed (HTTP " + result.first + ").")
                 }
                 if (auth == null) {
@@ -131,7 +134,13 @@ object CloudLog {
                     val result = authRequest(email, password)
                     if (result.first == 200) { auth = JSONObject(result.second); authPw = password }
                 }
-                val signed = auth ?: throw IllegalArgumentException("Vault ID or password is incorrect.")
+                var signed = auth ?: throw IllegalArgumentException("Vault ID or password is incorrect.")
+                if (authVersion == 1 && v2Password.isNotBlank()) {
+                    val updateBody = JSONObject().put("idToken", signed.getString("idToken"))
+                        .put("password", v2Password).put("returnSecureToken", true).toString()
+                    val upgraded = post("https://identitytoolkit.googleapis.com/v1/accounts:update?key=" + API_KEY, updateBody, null)
+                    if (upgraded.first == 200) { signed = JSONObject(upgraded.second); authPw = v2Password }
+                }
                 val oldKeyText = loadLocalSecret(app, "cl_key")
                 val oldSalt = Store.sp(app).getString("cl_salt", "") ?: ""
                 val saltBytes = ("nir8-pickup-log-v1:" + u).toByteArray(Charsets.UTF_8)
