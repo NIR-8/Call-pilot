@@ -476,12 +476,6 @@ class MainActivity : Activity() {
                 info.addView(tv(num + "  -  " + fmt.format(java.util.Date(time)) + "\n" + what, 12f, cMuted))
                 row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 row.addView(Button(this).apply {
-                    text = if(Store.handledPinned(this@MainActivity,time)) "★" else "☆"; isAllCaps = false; textSize = 16f; stateListAnimator = null
-                    setTextColor(cPrimary); background = shape(cCard, 20, 1, cLine)
-                    minHeight = dp(40); minimumHeight = dp(40); minWidth = dp(44); minimumWidth = dp(44)
-                    setOnClickListener { val pin=!Store.handledPinned(this@MainActivity,time);Store.pinHandled(this@MainActivity,time,pin);handledRefresh() }
-                })
-                row.addView(Button(this).apply {
                     text = "Call"; isAllCaps = false; textSize = 13f; stateListAnimator = null
                     setTextColor(Color.WHITE); background = shape(cPrimary, 20)
                     minHeight = dp(40); minimumHeight = dp(40); minWidth = dp(72); minimumWidth = dp(72)
