@@ -150,11 +150,11 @@ object CloudLog {
                 spec.clearPassword()
                 val newKey = Base64.decode(key, Base64.NO_WRAP)
                 val bearer = signed.getString("idToken")
-                if (oldKeyText != null && oldSalt.isNotBlank() && oldKeyText != key) {
+                if (oldKeyText != null && oldSalt.isNotBlank() && (oldKeyText != key || oldSalt != salt)) {
                     if (oldSalt != salt) {
                         migrateLegacyCallLogs(app, bearer, Base64.decode(oldKeyText, Base64.NO_WRAP), newKey, salt)
                     }
-                    migrateQueuedCallLogs(app, Base64.decode(oldKeyText, Base64.NO_WRAP), newKey, salt)
+                    if (oldKeyText != key) migrateQueuedCallLogs(app, Base64.decode(oldKeyText, Base64.NO_WRAP), newKey, salt)
                 }
                 val hasLocalLegacyKey = oldKeyText != null && oldSalt.isNotBlank()
                 val (listCode, listBody) = get("https://firestore.googleapis.com/v1/projects/" + PROJECT + "/databases/(default)/documents/calllogs?pageSize=1", bearer)
