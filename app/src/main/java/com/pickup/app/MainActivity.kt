@@ -34,6 +34,8 @@ class MainActivity : Activity() {
     private lateinit var logView: TextView
     private lateinit var statusBox: LinearLayout
     private lateinit var readyPill: TextView
+    private lateinit var vaultStatusLabel: TextView
+    private lateinit var vaultStatusDot: TextView
     private lateinit var setupCard: View
     private lateinit var busyRefresh: () -> Unit
     private var annRefresh: () -> Unit = {}
@@ -293,6 +295,11 @@ class MainActivity : Activity() {
             setPadding(dp(18), dp(14), dp(18), dp(12))
         }
         header.addView(tv("Pickup", 24f, Color.WHITE, true))
+        val vaultRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(10),dp(6),dp(10),dp(6));background=shape(Color.parseColor("#176B61"),20) }
+        vaultStatusDot=tv("●",12f,Color.parseColor("#B8E2C7"),true)
+        vaultStatusLabel=tv("Vault not connected",12f,Color.WHITE,true).apply { setPadding(dp(7),0,0,0) }
+        vaultRow.addView(vaultStatusDot);vaultRow.addView(vaultStatusLabel)
+        header.addView(vaultRow,lp(w=ViewGroup.LayoutParams.WRAP_CONTENT,t=8))
         readyPill = tv("", 12f, Color.WHITE, true).apply { setPadding(dp(10), dp(4), dp(10), dp(4)) }
         header.addView(readyPill, lp(w = ViewGroup.LayoutParams.WRAP_CONTENT, t = 10))
         val master = sw("Pickup is ON", "enabled", true, "Turn off to let every call ring normally")
@@ -530,7 +537,7 @@ class MainActivity : Activity() {
             if (id.isBlank() || pass.isBlank()) { clInfo.text = "Enter your Vault ID and password."; return@btn }
             clInfo.text = "Connecting securely…"
             CloudLog.setupVault(this, id, pass) { ok, msg ->
-                runOnUiThread { clInfo.text = msg; if (ok) vaultPassword.setText("") }
+                runOnUiThread { clInfo.text = msg; if (ok) vaultPassword.setText(""); updateVaultStatusBadge() }
             }
         }, lp(t = 8))
         cl.addView(btn("Create Vault ID") {
@@ -580,8 +587,16 @@ class MainActivity : Activity() {
         tts = TextToSpeech(this) { s -> if (s == TextToSpeech.SUCCESS) refreshVoices() }
     }
 
+    private fun updateVaultStatusBadge() {
+        val state=CloudLog.vaultConnectionStatus(this)
+        vaultStatusLabel.text=when(state){"syncing"->"Vault syncing…";"synced"->"Vault connected · synced";"connected"->"Vault connected";"error"->"Vault sync issue";else->"Vault not connected"}
+        vaultStatusDot.setTextColor(when(state){"syncing"->Color.parseColor("#FFD166");"synced","connected"->Color.parseColor("#B8E2C7");"error"->Color.parseColor("#FF8A80");else->Color.parseColor("#B0BEC5")})
+        if(state=="synced") android.animation.ObjectAnimator.ofFloat(vaultStatusDot,"alpha",0.35f,1f).apply{duration=833;repeatCount=android.animation.ValueAnimator.INFINITE;repeatMode=android.animation.ValueAnimator.REVERSE;start()}
+    }
+
     override fun onResume() {
         super.onResume()
+        if(::vaultStatusLabel.isInitialized) updateVaultStatusBadge()
         try {
             if (shownOffline != Net.offline(this)) { recreate(); return }   // switched from the widget or quick settings
             refreshStatus(); busyRefresh(); annRefresh(); handledRefresh(); dashRefresh(); startDash(); Heartbeat.schedule(this); LiveService.sync(this); PickupWidget.refresh(this); Updater.autoCheck(this)
