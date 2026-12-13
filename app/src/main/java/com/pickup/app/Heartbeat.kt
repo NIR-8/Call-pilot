@@ -15,7 +15,7 @@ import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 
-/** Wakes every ~5 minutes (and after a reboot / app update) to report status and fetch website commands. */
+/** Wakes every ~15 minutes (and after a reboot / app update) to report status and fetch website commands. */
 class HeartbeatReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         val app = c.applicationContext
@@ -39,7 +39,8 @@ object Heartbeat {
             val am = c.getSystemService(AlarmManager::class.java)
             val pi = PendingIntent.getBroadcast(c, 95, Intent(c, HeartbeatReceiver::class.java).setAction(ACTION),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            if (Store.flag(c, "cloud_log", false) && !Net.offline(c)) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 15 * 60_000L, pi)
+            // Keep the updater heartbeat alive even when cloud call logging is disabled.
+            if (!Net.offline(c)) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 15 * 60_000L, pi)
             else am.cancel(pi)
         } catch (e: Exception) { }
     }
@@ -99,7 +100,9 @@ class LiveService : Service() {
                 val i = Intent(app, LiveService::class.java)
                 if (Store.flag(app, "cloud_log", false) && Store.flag(app, "live_cmds", false)) ContextCompat.startForegroundService(app, i)
                 else app.stopService(i)
-            } catch (e: Exception) { }
+            } catch (e: Exception) {
+                android.util.Log.w("PickupLiveService", "Unable to sync foreground service", e)
+            }
         }
     }
 }
