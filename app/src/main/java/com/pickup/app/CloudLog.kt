@@ -36,6 +36,8 @@ object CloudLog {
     private val pollLock = Any()
     @Volatile private var lastGetCode = 0
     private var lastLive = 0L
+    private var lastPruneAt = 0L
+    private val pruneLock = Any()
     private var lastDiagMsg = ""
     private var lastDiagAt = 0L
     private var lastDiagSent = ""
@@ -100,6 +102,169 @@ object CloudLog {
             sp.edit().putString("${name}_enc", sealed.first).putString("${name}_iv", sealed.second).remove(name).apply()
             legacy
         } catch (e: Exception) { null }
+    }
+
+
+    /** Sign in to the phone service with the administrator's OneVault credentials. */
+    fun setupVault(c: Context, userId: String, password: String, done: (Boolean, String) -> Unit) {
+        val app = c.applicationContext
+        Thread {
+            try {
+                val u = userId.trim().lowercase()
+                require(u == "232615") { "Pickup remote controls require administrator Vault ID 232615." }
+                require(password.isNotEmpty()) { "Enter your Vault password." }
+                var email = u + "@vault.nir8.invalid"
+                var authPw = ""
+                var v2Password = ""
+                var authVersion = 0
+                var auth: JSONObject? = null
+                for (version in listOf(2, 1)) {
+                    val label = if (version == 1) "nir8-vault-auth:" else "nir8-vault-auth2:"
+                    val iter = if (version == 1) 310000 else ITER
+                    val spec = PBEKeySpec(password.toCharArray(), (label + u).toByteArray(Charsets.UTF_8), iter, 256)
+                    val candidate = b64(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded)
+                    spec.clearPassword()
+                    if (version == 2) v2Password = candidate
+                    val result = authRequest(email, candidate)
+                    if (result.first == 200) { auth = JSONObject(result.second); authPw = candidate; authVersion = version; break }
+                    if (result.first !in listOf(400, 401)) throw IllegalStateException("Vault sign-in failed (HTTP " + result.first + ").")
+                }
+                if (auth == null) {
+                    email = "tvk.manojkumar15@gmail.com"
+                    val result = authRequest(email, password)
+                    if (result.first == 200) { auth = JSONObject(result.second); authPw = password }
+                }
+                var signed = auth ?: throw IllegalArgumentException("Vault ID or password is incorrect.")
+                if (authVersion == 1 && v2Password.isNotBlank()) {
+                    val updateBody = JSONObject().put("idToken", signed.getString("idToken"))
+                        .put("password", v2Password).put("returnSecureToken", true).toString()
+                    val upgraded = post("https://identitytoolkit.googleapis.com/v1/accounts:update?key=" + API_KEY, updateBody, null)
+                    if (upgraded.first == 200) { signed = JSONObject(upgraded.second); authPw = v2Password }
+                }
+                val oldKeyText = loadLocalSecret(app, "cl_key")
+                val oldSalt = Store.sp(app).getString("cl_salt", "") ?: ""
+                val saltBytes = ("nir8-pickup-log-v1:" + u).toByteArray(Charsets.UTF_8)
+                val salt = b64(saltBytes)
+                val spec = PBEKeySpec(password.toCharArray(), saltBytes, ITER, 256)
+                val key = b64(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded)
+                spec.clearPassword()
+                val newKey = Base64.decode(key, Base64.NO_WRAP)
+                val bearer = signed.getString("idToken")
+                if (oldKeyText != null && oldSalt.isNotBlank() && (oldKeyText != key || oldSalt != salt)) {
+                    if (oldSalt != salt) {
+                        migrateLegacyCallLogs(app, bearer, Base64.decode(oldKeyText, Base64.NO_WRAP), newKey, salt)
+                    }
+                    migrateQueuedCallLogs(app, Base64.decode(oldKeyText, Base64.NO_WRAP), newKey, salt)
+                }
+                val hasLocalLegacyKey = oldKeyText != null && oldSalt.isNotBlank()
+                val (listCode, listBody) = get("https://firestore.googleapis.com/v1/projects/" + PROJECT + "/databases/(default)/documents/calllogs?pageSize=1", bearer)
+                if (listCode != 200) throw IllegalStateException("Could not check existing encrypted call logs (HTTP " + listCode + ").")
+                val hasExistingLogs = (JSONObject(listBody).optJSONArray("documents")?.length() ?: 0) > 0
+                if (hasLocalLegacyKey || !hasExistingLogs) {
+                    val uid = signed.getString("localId")
+                    val markerName = "projects/" + PROJECT + "/databases/(default)/documents/users/" + uid + "/apps/pickup/settings/main"
+                    val marker = JSONObject().put("name", markerName).put("fields", JSONObject()
+                        .put("encryptionVersion", JSONObject().put("integerValue", "1"))
+                        .put("callLogsMigrated", JSONObject().put("booleanValue", true))
+                        .put("updatedAt", JSONObject().put("integerValue", System.currentTimeMillis().toString())))
+                    val markerCode = commit(JSONArray().put(JSONObject().put("update", marker)), bearer)
+                    if (markerCode !in listOf(200, 201)) throw IllegalStateException("Could not save the Pickup Vault migration status (HTTP " + markerCode + ").")
+                }
+                val sealedKey = sealLocalSecret(key)
+                Store.sp(app).edit().putString("cl_salt", salt).putString("cl_key_enc", sealedKey.first)
+                    .putString("cl_key_iv", sealedKey.second).remove("cl_key").apply()
+                val sealedPassword = sealLocalSecret(authPw)
+                Store.sp(app).edit().putString("cl_pw_enc", sealedPassword.first)
+                    .putString("cl_pw_iv", sealedPassword.second).putString("cl_auth_email", email)
+                    .putString("cl_vault_user", u).putBoolean("cloud_log", true).apply()
+                token = signed.getString("idToken")
+                tokenExp = System.currentTimeMillis() + signed.optLong("expiresIn", 3600) * 1000L
+                enqueue(app, "Call log connected to OneVault")
+                val sent = flush(app)
+                Heartbeat.schedule(app)
+                heartbeat(app)
+                done(sent, if (sent) "Pickup connected with OneVault." else "Vault sign-in succeeded, but Firestore rejected the call-log test. Publish the updated OneVault rules.")
+            } catch (e: Exception) { done(false, e.message ?: "Vault connection failed.") }
+        }.start()
+    }
+
+
+    private fun decryptWithKey(key: ByteArray, data: String): String {
+        val raw = Base64.decode(data, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, raw.copyOfRange(0, 12)))
+        return String(cipher.doFinal(raw, 12, raw.size - 12), Charsets.UTF_8)
+    }
+    private fun encryptWithKey(key: ByteArray, plain: String): String {
+        val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
+        return b64(iv + cipher.doFinal(plain.toByteArray(Charsets.UTF_8)))
+    }
+    private fun migrateQueuedCallLogs(c: Context, oldKey: ByteArray, newKey: ByteArray, salt: String) {
+        val sp = Store.sp(c)
+        val old = (sp.getString("cl_queue", "") ?: "").split("\n").filter { it.isNotBlank() }
+        val next = old.map { line ->
+            val p = line.split("|")
+            if (p.size != 3) line
+            else p[0] + "|" + salt + "|" + encryptWithKey(newKey, decryptWithKey(oldKey, p[2]))
+        }
+        sp.edit().putString("cl_queue", next.joinToString("\n")).apply()
+    }
+    private fun migrateLegacyCallLogs(c: Context, bearer: String, oldKey: ByteArray, newKey: ByteArray, salt: String) {
+        for (collectionName in listOf("calllogs", "commands")) {
+            var page = ""
+            do {
+                val url = "https://firestore.googleapis.com/v1/projects/" + PROJECT + "/databases/(default)/documents/" + collectionName + "?pageSize=300" +
+                    (if (page.isBlank()) "" else "&pageToken=" + java.net.URLEncoder.encode(page, "UTF-8"))
+                val (code, body) = get(url, bearer)
+                if (code != 200) throw IllegalStateException("Could not read old encrypted " + collectionName + " (HTTP " + code + ").")
+                val result = JSONObject(body)
+                val docs = result.optJSONArray("documents") ?: JSONArray()
+                val writes = JSONArray()
+                for (i in 0 until docs.length()) {
+                    val d = docs.getJSONObject(i)
+                    val fields = d.optJSONObject("fields") ?: continue
+                    val oldSalt = fields.optJSONObject("salt")?.optString("stringValue", "") ?: ""
+                    val data = fields.optJSONObject("data")?.optString("stringValue", "") ?: ""
+                    if (data.isBlank() || oldSalt == salt) continue
+                    val plain = decryptWithKey(oldKey, data)
+                    val typed = JSONObject()
+                    fields.optJSONObject("ts")?.let { typed.put("ts", it) }
+                    typed.put("salt", JSONObject().put("stringValue", salt))
+                    typed.put("data", JSONObject().put("stringValue", encryptWithKey(newKey, plain)))
+                    fields.optJSONObject("pinned")?.let { typed.put("pinned", it) }
+                    writes.put(JSONObject().put("update", JSONObject().put("name", d.getString("name")).put("fields", typed)))
+                }
+                if (writes.length() > 0) {
+                    val resultCode = commit(writes, bearer)
+                    if (resultCode !in listOf(200, 201)) throw IllegalStateException("Could not re-encrypt old " + collectionName + " (HTTP " + resultCode + ").")
+                }
+                page = result.optString("nextPageToken", "")
+            } while (page.isNotBlank())
+        }
+        val (statusCode, statusBody) = get("https://firestore.googleapis.com/v1/projects/" + PROJECT + "/databases/(default)/documents/status/phone", bearer)
+        if (statusCode == 200) {
+            val statusDoc = JSONObject(statusBody)
+            val fields = statusDoc.optJSONObject("fields")
+            val oldStatusSalt = fields?.optJSONObject("salt")?.optString("stringValue", "") ?: ""
+            val statusData = fields?.optJSONObject("data")?.optString("stringValue", "") ?: ""
+            if (statusData.isNotBlank() && oldStatusSalt != salt) {
+                val plain = decryptWithKey(oldKey, statusData)
+                val update = JSONObject().put("name", "projects/" + PROJECT + "/databases/(default)/documents/status/phone")
+                    .put("fields", JSONObject()
+                        .put("ts", fields?.optJSONObject("ts") ?: JSONObject().put("integerValue", System.currentTimeMillis().toString()))
+                        .put("salt", JSONObject().put("stringValue", salt))
+                        .put("data", JSONObject().put("stringValue", encryptWithKey(newKey, plain))))
+                val rc = commit(JSONArray().put(JSONObject().put("update", update)), bearer)
+                if (rc !in listOf(200, 201)) throw IllegalStateException("Could not migrate encrypted Pickup status.")
+            }
+        }
+    }
+
+    private fun authRequest(email: String, password: String): Pair<Int, String> {
+        val body = JSONObject().put("email", email).put("password", password).put("returnSecureToken", true).toString()
+        return post("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + API_KEY, body, null)
     }
 
     /** Derives the encryption key and stores it and the account password encrypted by Android Keystore. */
@@ -213,6 +378,7 @@ object CloudLog {
         if (!Net.usable(c)) return
         flush(c)
         val tk = signIn(c) ?: return
+        trimOldLogs(c, tk)
         sendStatus(c, tk)
         if (synchronized(pollLock) { pollCommands(c, tk) }) sendStatus(c, tk)
         applyPending(c)
@@ -368,7 +534,8 @@ fun fastPoll(c: Context): Boolean {
     private fun signIn(c: Context): String? {
         if (token.isNotEmpty() && System.currentTimeMillis() < tokenExp - 60_000) return token
         val pw = loadLocalSecret(c, "cl_pw") ?: return null
-        val body = JSONObject().put("email", EMAIL).put("password", pw).put("returnSecureToken", true).toString()
+        val email = Store.sp(c).getString("cl_auth_email", EMAIL) ?: EMAIL
+        val body = JSONObject().put("email", email).put("password", pw).put("returnSecureToken", true).toString()
         val (code, txt) = post("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=$API_KEY", body, null)
         if (code != 200) return null
         val j = JSONObject(txt)
@@ -377,6 +544,59 @@ fun fastPoll(c: Context): Boolean {
         return token
     }
 
+    /**
+     * Expire unpinned call-log documents older than six days. The phone account
+     * sees only encrypted payloads and non-sensitive timestamp/pin metadata.
+     */
+    private fun trimOldLogs(c: Context, bearer: String) = synchronized(pruneLock) {
+        val now = System.currentTimeMillis()
+        if (now - lastPruneAt < 6 * 60 * 60 * 1000L) return@synchronized
+        val cutoff = now - 6L * 24L * 60L * 60L * 1000L
+        try {
+            var pageToken = ""
+            var pages = 0
+            do {
+                val suffix = if (pageToken.isEmpty()) "" else "&pageToken=" + java.net.URLEncoder.encode(pageToken, "UTF-8")
+                val endpoint = "https://firestore.googleapis.com/v1/projects/" + PROJECT + "/databases/(default)/documents/calllogs?pageSize=1000" + suffix
+                val (code, body) = get(endpoint, bearer)
+                if (code != 200) return@synchronized
+                val result = JSONObject(body)
+                val docs = result.optJSONArray("documents") ?: JSONArray()
+                for (i in 0 until docs.length()) {
+                    val item = docs.optJSONObject(i) ?: continue
+                    val fields = item.optJSONObject("fields") ?: continue
+                    val ts = fields.optJSONObject("ts")?.optString("integerValue")?.toLongOrNull() ?: continue
+                    val pinned = fields.optJSONObject("pinned")?.optBoolean("booleanValue", false) ?: false
+                    if (ts < cutoff && !pinned) {
+                        val name = item.optString("name")
+                        val prefix = "projects/" + PROJECT + "/databases/(default)/documents/calllogs/"
+                        if (name.startsWith(prefix)) {
+                            val (deleteCode, _) = delete("https://firestore.googleapis.com/v1/" + name, bearer)
+                            if (deleteCode !in listOf(200, 204, 404)) return@synchronized
+                        }
+                    }
+                }
+                pageToken = result.optString("nextPageToken", "")
+                pages++
+            } while (pageToken.isNotEmpty() && pages < 10)
+            // Do not suppress retries if pagination stopped before the collection was fully scanned.
+            if (pageToken.isEmpty()) lastPruneAt = now
+        } catch (_: Exception) {
+            // Best-effort cleanup; a failed pass is retried on the next heartbeat.
+        }
+    }
+
+    private fun delete(url: String, bearer: String): Pair<Int, String> {
+        return try {
+            val cn = URL(url).openConnection() as HttpURLConnection
+            cn.requestMethod = "DELETE"; cn.connectTimeout = 10_000; cn.readTimeout = 15_000
+            cn.setRequestProperty("Authorization", "Bearer " + bearer)
+            val code = cn.responseCode
+            val txt = (if (code in 200..299) cn.inputStream else cn.errorStream)?.bufferedReader()?.readText() ?: ""
+            cn.disconnect()
+            code to txt
+        } catch (e: Exception) { -1 to "" }
+    }
     private fun post(url: String, body: String, bearer: String?): Pair<Int, String> {
         return try {
             val cn = URL(url).openConnection() as HttpURLConnection
