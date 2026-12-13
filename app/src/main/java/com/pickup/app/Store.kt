@@ -295,13 +295,12 @@ object Store {
         try {
             val now = System.currentTimeMillis(); val cut = now - KEEP_MS
             val p = sp(c); val ed = p.edit(); var changed = false
-            val pinnedHandled=(p.getString("handled_pins","") ?: "").split(",").toSet()
             fun clean(key: String, stampOld: Boolean) {
                 val cur = p.getString(key, "") ?: ""
                 if (cur.isEmpty()) return
                 val out = cur.split("\n").filter { it.isNotBlank() }.mapNotNull { l ->
                     val ts = l.substringBefore("|").toLongOrNull()
-                    if (ts == null) (if (stampOld) "$now|$l" else null) else if (ts >= cut || (key=="handled" && ts.toString() in pinnedHandled)) l else null
+                    if (ts == null) (if (stampOld) "$now|$l" else null) else if (ts >= cut) l else null
                 }.joinToString("\n")
                 if (out != cur) { ed.putString(key, out); changed = true }
             }
