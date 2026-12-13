@@ -1,4 +1,9 @@
-# Pickup
+# CallPilot
+
+**Every Call. Smarter Handling.**
+
+Your calls, your people, your control.
+
 
 Android call-screening and voice call assistant.
 
