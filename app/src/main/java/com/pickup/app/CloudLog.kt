@@ -36,6 +36,7 @@ object CloudLog {
     private val pollLock = Any()
     @Volatile private var lastGetCode = 0
     private var lastLive = 0L
+    private var lastPruneAt = 0L
     private var lastDiagMsg = ""
     private var lastDiagAt = 0L
     private var lastDiagSent = ""
@@ -213,6 +214,7 @@ object CloudLog {
         if (!Net.usable(c)) return
         flush(c)
         val tk = signIn(c) ?: return
+        trimOldLogs(c, tk)
         sendStatus(c, tk)
         if (synchronized(pollLock) { pollCommands(c, tk) }) sendStatus(c, tk)
         applyPending(c)
@@ -377,6 +379,55 @@ fun fastPoll(c: Context): Boolean {
         return token
     }
 
+    /**
+     * Expire unpinned call-log documents older than six days. The phone account
+     * sees only encrypted payloads and non-sensitive timestamp/pin metadata.
+     */
+    private fun trimOldLogs(c: Context, bearer: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastPruneAt < 6 * 60 * 60 * 1000L) return
+        lastPruneAt = now
+        val cutoff = now - 6L * 24L * 60L * 60L * 1000L
+        try {
+            var pageToken = ""
+            var pages = 0
+            do {
+                val suffix = if (pageToken.isEmpty()) "" else "&pageToken=" + java.net.URLEncoder.encode(pageToken, "UTF-8")
+                val endpoint = "https://firestore.googleapis.com/v1/projects/" + PROJECT + "/databases/(default)/documents/calllogs?pageSize=1000" + suffix
+                val (code, body) = get(endpoint, bearer)
+                if (code != 200) return
+                val result = JSONObject(body)
+                val docs = result.optJSONArray("documents") ?: JSONArray()
+                for (i in 0 until docs.length()) {
+                    val item = docs.optJSONObject(i) ?: continue
+                    val fields = item.optJSONObject("fields") ?: continue
+                    val ts = fields.optJSONObject("ts")?.optString("integerValue")?.toLongOrNull() ?: continue
+                    val pinned = fields.optJSONObject("pinned")?.optBoolean("booleanValue", false) ?: false
+                    if (ts < cutoff && !pinned) {
+                        val name = item.optString("name")
+                        val prefix = "projects/" + PROJECT + "/databases/(default)/documents/calllogs/"
+                        if (name.startsWith(prefix)) delete("https://firestore.googleapis.com/v1/" + name, bearer)
+                    }
+                }
+                pageToken = result.optString("nextPageToken", "")
+                pages++
+            } while (pageToken.isNotEmpty() && pages < 10)
+        } catch (_: Exception) {
+            // Best-effort cleanup; retry after the next retention interval.
+        }
+    }
+
+    private fun delete(url: String, bearer: String): Pair<Int, String> {
+        return try {
+            val cn = URL(url).openConnection() as HttpURLConnection
+            cn.requestMethod = "DELETE"; cn.connectTimeout = 10_000; cn.readTimeout = 15_000
+            cn.setRequestProperty("Authorization", "Bearer " + bearer)
+            val code = cn.responseCode
+            val txt = (if (code in 200..299) cn.inputStream else cn.errorStream)?.bufferedReader()?.readText() ?: ""
+            cn.disconnect()
+            code to txt
+        } catch (e: Exception) { -1 to "" }
+    }
     private fun post(url: String, body: String, bearer: String?): Pair<Int, String> {
         return try {
             val cn = URL(url).openConnection() as HttpURLConnection
