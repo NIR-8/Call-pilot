@@ -272,38 +272,7 @@ object CloudLog {
         return post("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + API_KEY, body, null)
     }
 
-    /** Derives the encryption key and stores it and the account password encrypted by Android Keystore. */
-    fun setup(c: Context, pass: String, done: (Boolean, String) -> Unit) {
-        val app = c.applicationContext
-        Thread {
-            var ok = false
-            var msg = ""
-            try {
-                val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
-                val key = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-                    .generateSecret(PBEKeySpec(pass.toCharArray(), salt, ITER, 256)).encoded
-                val sealedKey = sealLocalSecret(b64(key))
-                val sealedPassword = sealLocalSecret(pass)
-                Store.sp(app).edit().putString("cl_salt", b64(salt))
-                    .putString("cl_key_enc", sealedKey.first).putString("cl_key_iv", sealedKey.second)
-                    .putString("cl_pw_enc", sealedPassword.first).putString("cl_pw_iv", sealedPassword.second)
-                    .remove("cl_key").remove("cl_pw").putBoolean("cloud_log", true).apply()
-                token = ""
-                if (signIn(app) == null) {
-                    msg = "Saved, but sign-in failed. Check your internet, and that the phone account in Firebase uses this same password."
-                } else {
-                    enqueue(app, "Call log connected")
-                    if (flush(app)) {
-                        ok = true; msg = "Connected. Open your calls page and unlock it with this password."
-                        Heartbeat.schedule(app)
-                        heartbeat(app)
-                    }
-                    else msg = "Signed in, but the test entry was not accepted. Publish the new Firestore rules, then try again."
-                }
-            } catch (e: Exception) { msg = "Failed: " + e.javaClass.simpleName }
-            done(ok, msg)
-        }.start()
-    }
+    // Legacy passphrase-as-Firebase-password setup removed. New connections must use setupVault().
 
     /** Offline mode just ended: send everything that was kept on the phone. */
     fun sendQueued(c: Context) {
