@@ -537,6 +537,9 @@ class MainActivity : Activity() {
                 runOnUiThread { clInfo.text = msg; if (ok) vaultPassword.setText("") }
             }
         }, lp(t = 8))
+        cl.addView(btn("Create Vault ID") {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://nir-8.github.io/OneVault/?create=1")))
+        }, lp(t = 8))
         // ---------- schedules ----------
         Store.normalizeShifts(this)
         val sch = card("Weekly schedules", "VIPs and repeat callers still ring through")
