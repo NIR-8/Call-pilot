@@ -238,7 +238,6 @@ object CloudLog {
                     fields.optJSONObject("ts")?.let { typed.put("ts", it) }
                     typed.put("salt", JSONObject().put("stringValue", salt))
                     typed.put("data", JSONObject().put("stringValue", encryptWithKey(newKey, plain)))
-                    fields.optJSONObject("pinned")?.let { typed.put("pinned", it) }
                     writes.put(JSONObject().put("update", JSONObject().put("name", d.getString("name")).put("fields", typed)))
                 }
                 if (writes.length() > 0) {
@@ -532,8 +531,8 @@ fun fastPoll(c: Context): Boolean {
     }
 
     /**
-     * Expire unpinned call-log documents older than six days. The phone account
-     * sees only encrypted payloads and non-sensitive timestamp/pin metadata.
+     * Expire call-log documents older than six days. The phone account
+     * sees only encrypted payloads and non-sensitive timestamps.
      */
     private fun trimOldLogs(c: Context, bearer: String) = synchronized(pruneLock) {
         val now = System.currentTimeMillis()
@@ -553,8 +552,7 @@ fun fastPoll(c: Context): Boolean {
                     val item = docs.optJSONObject(i) ?: continue
                     val fields = item.optJSONObject("fields") ?: continue
                     val ts = fields.optJSONObject("ts")?.optString("integerValue")?.toLongOrNull() ?: continue
-                    val pinned = fields.optJSONObject("pinned")?.optBoolean("booleanValue", false) ?: false
-                    if (ts < cutoff && !pinned) {
+                    if (ts < cutoff) {
                         val name = item.optString("name")
                         val prefix = "projects/" + PROJECT + "/databases/(default)/documents/calllogs/"
                         if (name.startsWith(prefix)) {
