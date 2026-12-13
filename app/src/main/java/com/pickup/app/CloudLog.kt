@@ -104,6 +104,68 @@ object CloudLog {
         } catch (e: Exception) { null }
     }
 
+
+    /** Sign in to the phone service with the administrator's OneVault credentials. */
+    fun setupVault(c: Context, userId: String, password: String, done: (Boolean, String) -> Unit) {
+        val app = c.applicationContext
+        Thread {
+            try {
+                val u = userId.trim().lowercase()
+                require(u == "232615") { "Pickup remote controls require administrator Vault ID 232615." }
+                require(password.isNotEmpty()) { "Enter your Vault password." }
+                var email = u + "@vault.nir8.invalid"
+                var authPw = ""
+                var auth: JSONObject? = null
+                for (version in listOf(2, 1)) {
+                    val label = if (version == 1) "nir8-vault-auth:" else "nir8-vault-auth2:"
+                    val iter = if (version == 1) 310000 else ITER
+                    val spec = PBEKeySpec(password.toCharArray(), (label + u).toByteArray(Charsets.UTF_8), iter, 256)
+                    val candidate = b64(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded)
+                    spec.clearPassword()
+                    val result = authRequest(email, candidate)
+                    if (result.first == 200) { auth = JSONObject(result.second); authPw = candidate; break }
+                    if (result.first !in listOf(400, 401)) throw IllegalStateException("Vault sign-in failed (HTTP " + result.first + ").")
+                }
+                if (auth == null) {
+                    email = "tvk.manojkumar15@gmail.com"
+                    val result = authRequest(email, password)
+                    if (result.first == 200) { auth = JSONObject(result.second); authPw = password }
+                }
+                val signed = auth ?: throw IllegalArgumentException("Vault ID or password is incorrect.")
+                // Keep an existing encryption key and salt untouched so existing call logs remain decryptable.
+                var key = loadLocalSecret(app, "cl_key")
+                var salt = Store.sp(app).getString("cl_salt", "") ?: ""
+                if (key.isNullOrBlank() || salt.isBlank()) {
+                    val saltBytes = ("nir8-pickup-log-v1:" + u).toByteArray(Charsets.UTF_8)
+                    val spec = PBEKeySpec(password.toCharArray(), saltBytes, ITER, 256)
+                    key = b64(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded)
+                    spec.clearPassword()
+                    salt = b64(saltBytes)
+                    val sealedKey = sealLocalSecret(key)
+                    Store.sp(app).edit().putString("cl_salt", salt)
+                        .putString("cl_key_enc", sealedKey.first).putString("cl_key_iv", sealedKey.second)
+                        .remove("cl_key").apply()
+                }
+                val sealedPassword = sealLocalSecret(authPw)
+                Store.sp(app).edit().putString("cl_pw_enc", sealedPassword.first)
+                    .putString("cl_pw_iv", sealedPassword.second).putString("cl_auth_email", email)
+                    .putString("cl_vault_user", u).putBoolean("cloud_log", true).apply()
+                token = signed.getString("idToken")
+                tokenExp = System.currentTimeMillis() + signed.optLong("expiresIn", 3600) * 1000L
+                enqueue(app, "Call log connected to OneVault")
+                val sent = flush(app)
+                Heartbeat.schedule(app)
+                heartbeat(app)
+                done(sent, if (sent) "Pickup connected with OneVault." else "Vault sign-in succeeded, but Firestore rejected the call-log test. Publish the updated OneVault rules.")
+            } catch (e: Exception) { done(false, e.message ?: "Vault connection failed.") }
+        }.start()
+    }
+
+    private fun authRequest(email: String, password: String): Pair<Int, String> {
+        val body = JSONObject().put("email", email).put("password", password).put("returnSecureToken", true).toString()
+        return post("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + API_KEY, body, null)
+    }
+
     /** Derives the encryption key and stores it and the account password encrypted by Android Keystore. */
     fun setup(c: Context, pass: String, done: (Boolean, String) -> Unit) {
         val app = c.applicationContext
@@ -371,7 +433,8 @@ fun fastPoll(c: Context): Boolean {
     private fun signIn(c: Context): String? {
         if (token.isNotEmpty() && System.currentTimeMillis() < tokenExp - 60_000) return token
         val pw = loadLocalSecret(c, "cl_pw") ?: return null
-        val body = JSONObject().put("email", EMAIL).put("password", pw).put("returnSecureToken", true).toString()
+        val email = Store.sp(c).getString("cl_auth_email", EMAIL) ?: EMAIL
+        val body = JSONObject().put("email", email).put("password", pw).put("returnSecureToken", true).toString()
         val (code, txt) = post("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=$API_KEY", body, null)
         if (code != 200) return null
         val j = JSONObject(txt)
