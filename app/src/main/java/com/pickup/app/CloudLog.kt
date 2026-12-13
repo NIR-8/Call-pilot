@@ -212,35 +212,37 @@ object CloudLog {
         sp.edit().putString("cl_queue", next.joinToString("\n")).apply()
     }
     private fun migrateLegacyCallLogs(c: Context, bearer: String, oldKey: ByteArray, newKey: ByteArray, salt: String) {
-        var page = ""
-        do {
-            val url = "https://firestore.googleapis.com/v1/projects/" + PROJECT + "/databases/(default)/documents/calllogs?pageSize=300" +
-                (if (page.isBlank()) "" else "&pageToken=" + java.net.URLEncoder.encode(page, "UTF-8"))
-            val (code, body) = get(url, bearer)
-            if (code != 200) throw IllegalStateException("Could not read old encrypted call logs (HTTP " + code + ").")
-            val result = JSONObject(body)
-            val docs = result.optJSONArray("documents") ?: JSONArray()
-            val writes = JSONArray()
-            for (i in 0 until docs.length()) {
-                val d = docs.getJSONObject(i)
-                val fields = d.optJSONObject("fields") ?: continue
-                val oldSalt = fields.optJSONObject("salt")?.optString("stringValue", "") ?: ""
-                val data = fields.optJSONObject("data")?.optString("stringValue", "") ?: ""
-                if (data.isBlank() || oldSalt == salt) continue
-                val plain = decryptWithKey(oldKey, data)
-                val typed = JSONObject()
-                    .put("ts", fields.optJSONObject("ts") ?: JSONObject().put("integerValue", System.currentTimeMillis().toString()))
-                    .put("salt", JSONObject().put("stringValue", salt))
-                    .put("data", JSONObject().put("stringValue", encryptWithKey(newKey, plain)))
-                fields.optJSONObject("pinned")?.let { typed.put("pinned", it) }
-                writes.put(JSONObject().put("update", JSONObject().put("name", d.getString("name")).put("fields", typed)))
-            }
-            if (writes.length() > 0) {
-                val resultCode = commit(writes, bearer)
-                if (resultCode !in listOf(200, 201)) throw IllegalStateException("Could not re-encrypt old call logs (HTTP " + resultCode + ").")
-            }
-            page = result.optString("nextPageToken", "")
-        } while (page.isNotBlank())
+        for (collectionName in listOf("calllogs", "commands")) {
+            var page = ""
+            do {
+                val url = "https://firestore.googleapis.com/v1/projects/" + PROJECT + "/databases/(default)/documents/" + collectionName + "?pageSize=300" +
+                    (if (page.isBlank()) "" else "&pageToken=" + java.net.URLEncoder.encode(page, "UTF-8"))
+                val (code, body) = get(url, bearer)
+                if (code != 200) throw IllegalStateException("Could not read old encrypted " + collectionName + " (HTTP " + code + ").")
+                val result = JSONObject(body)
+                val docs = result.optJSONArray("documents") ?: JSONArray()
+                val writes = JSONArray()
+                for (i in 0 until docs.length()) {
+                    val d = docs.getJSONObject(i)
+                    val fields = d.optJSONObject("fields") ?: continue
+                    val oldSalt = fields.optJSONObject("salt")?.optString("stringValue", "") ?: ""
+                    val data = fields.optJSONObject("data")?.optString("stringValue", "") ?: ""
+                    if (data.isBlank() || oldSalt == salt) continue
+                    val plain = decryptWithKey(oldKey, data)
+                    val typed = JSONObject()
+                    fields.optJSONObject("ts")?.let { typed.put("ts", it) }
+                    typed.put("salt", JSONObject().put("stringValue", salt))
+                    typed.put("data", JSONObject().put("stringValue", encryptWithKey(newKey, plain)))
+                    fields.optJSONObject("pinned")?.let { typed.put("pinned", it) }
+                    writes.put(JSONObject().put("update", JSONObject().put("name", d.getString("name")).put("fields", typed)))
+                }
+                if (writes.length() > 0) {
+                    val resultCode = commit(writes, bearer)
+                    if (resultCode !in listOf(200, 201)) throw IllegalStateException("Could not re-encrypt old " + collectionName + " (HTTP " + resultCode + ").")
+                }
+                page = result.optString("nextPageToken", "")
+            } while (page.isNotBlank())
+        }
         val (statusCode, statusBody) = get("https://firestore.googleapis.com/v1/projects/" + PROJECT + "/databases/(default)/documents/status/phone", bearer)
         if (statusCode == 200) {
             val statusDoc = JSONObject(statusBody)
@@ -259,7 +261,6 @@ object CloudLog {
             }
         }
     }
-
 
     private fun authRequest(email: String, password: String): Pair<Int, String> {
         val body = JSONObject().put("email", email).put("password", password).put("returnSecureToken", true).toString()
