@@ -38,6 +38,9 @@ object CloudLog {
     private var lastLive = 0L
     private var lastPruneAt = 0L
     private val pruneLock = Any()
+    private fun setVaultState(context:Context,state:String) { Store.sp(context).edit().putString("vault_sync_state",state).apply() }
+    fun vaultConnectionStatus(context:Context):String = Store.sp(context).getString("vault_sync_state",if(Store.sp(context).getBoolean("cloud_log",false)) "connected" else "disconnected") ?: "disconnected"
+
     private var lastDiagMsg = ""
     private var lastDiagAt = 0L
     private var lastDiagSent = ""
@@ -108,6 +111,7 @@ object CloudLog {
     /** Sign in to the phone service with the administrator's OneVault credentials. */
     fun setupVault(c: Context, userId: String, password: String, done: (Boolean, String) -> Unit) {
         val app = c.applicationContext
+        setVaultState(app,"syncing")
         Thread {
             try {
                 val u = userId.trim().lowercase()
@@ -188,8 +192,9 @@ object CloudLog {
                 val sent = flush(app)
                 Heartbeat.schedule(app)
                 heartbeat(app)
+                setVaultState(app,if(sent) "synced" else "error")
                 done(sent, if (sent) "Pickup connected with OneVault." else "Vault sign-in succeeded, but Firestore rejected the call-log test. Publish the updated OneVault rules.")
-            } catch (e: Exception) { done(false, e.message ?: "Vault connection failed.") }
+            } catch (e: Exception) { setVaultState(app,"error"); done(false, e.message ?: "Vault connection failed.") }
         }.start()
     }
 
@@ -342,6 +347,7 @@ object CloudLog {
                 if (code in 400..499 && code != 401 && code != 429) q.removeAt(0) else break   // rejected for good: drop; otherwise retry later
             }
             Store.sp(c).edit().putString("cl_queue", q.joinToString("\n")).apply()
+            if(allOk) setVaultState(c,"synced") else setVaultState(c,"error")
             return allOk
         }
     }
@@ -350,7 +356,8 @@ object CloudLog {
     fun heartbeat(c: Context) {
         if (!Net.usable(c)) return
         flush(c)
-        val tk = signIn(c) ?: return
+        val tk = signIn(c) ?: run { setVaultState(c,"error"); return }
+        if(Store.sp(c).getString("vault_sync_state","")!="synced") setVaultState(c,"connected")
         trimOldLogs(c, tk)
         sendStatus(c, tk)
         if (synchronized(pollLock) { pollCommands(c, tk) }) sendStatus(c, tk)
