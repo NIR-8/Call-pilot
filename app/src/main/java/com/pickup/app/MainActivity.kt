@@ -538,7 +538,7 @@ class MainActivity : Activity() {
             }
         }, lp(t = 8))
         cl.addView(btn("Create Vault ID") {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://nir-8.github.io/OneVault/?create=1&utm_source=chatgpt.com")))
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://nir-8.github.io/OneVault/?create=1")))
         }, lp(t = 8))
         // ---------- schedules ----------
         Store.normalizeShifts(this)
