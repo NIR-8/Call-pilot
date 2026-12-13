@@ -37,6 +37,7 @@ object CloudLog {
     @Volatile private var lastGetCode = 0
     private var lastLive = 0L
     private var lastPruneAt = 0L
+    private val pruneLock = Any()
     private var lastDiagMsg = ""
     private var lastDiagAt = 0L
     private var lastDiagSent = ""
@@ -383,10 +384,9 @@ fun fastPoll(c: Context): Boolean {
      * Expire unpinned call-log documents older than six days. The phone account
      * sees only encrypted payloads and non-sensitive timestamp/pin metadata.
      */
-    private fun trimOldLogs(c: Context, bearer: String) {
+    private fun trimOldLogs(c: Context, bearer: String) = synchronized(pruneLock) {
         val now = System.currentTimeMillis()
-        if (now - lastPruneAt < 6 * 60 * 60 * 1000L) return
-        lastPruneAt = now
+        if (now - lastPruneAt < 6 * 60 * 60 * 1000L) return@synchronized
         val cutoff = now - 6L * 24L * 60L * 60L * 1000L
         try {
             var pageToken = ""
@@ -395,7 +395,7 @@ fun fastPoll(c: Context): Boolean {
                 val suffix = if (pageToken.isEmpty()) "" else "&pageToken=" + java.net.URLEncoder.encode(pageToken, "UTF-8")
                 val endpoint = "https://firestore.googleapis.com/v1/projects/" + PROJECT + "/databases/(default)/documents/calllogs?pageSize=1000" + suffix
                 val (code, body) = get(endpoint, bearer)
-                if (code != 200) return
+                if (code != 200) return@synchronized
                 val result = JSONObject(body)
                 val docs = result.optJSONArray("documents") ?: JSONArray()
                 for (i in 0 until docs.length()) {
@@ -406,14 +406,19 @@ fun fastPoll(c: Context): Boolean {
                     if (ts < cutoff && !pinned) {
                         val name = item.optString("name")
                         val prefix = "projects/" + PROJECT + "/databases/(default)/documents/calllogs/"
-                        if (name.startsWith(prefix)) delete("https://firestore.googleapis.com/v1/" + name, bearer)
+                        if (name.startsWith(prefix)) {
+                            val (deleteCode, _) = delete("https://firestore.googleapis.com/v1/" + name, bearer)
+                            if (deleteCode !in listOf(200, 204, 404)) return@synchronized
+                        }
                     }
                 }
                 pageToken = result.optString("nextPageToken", "")
                 pages++
             } while (pageToken.isNotEmpty() && pages < 10)
+            // Do not suppress retries if pagination stopped before the collection was fully scanned.
+            if (pageToken.isEmpty()) lastPruneAt = now
         } catch (_: Exception) {
-            // Best-effort cleanup; retry after the next retention interval.
+            // Best-effort cleanup; a failed pass is retried on the next heartbeat.
         }
     }
 
