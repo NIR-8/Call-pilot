@@ -512,25 +512,37 @@ class MainActivity : Activity() {
         }
         ann.addView(btn("Choose apps") { pickApps { annRefresh() } }, lp(t = 8))
         ann.addView(btn("Allow notification access") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }, lp(t = 8))
-        // ---------- call log on my website ----------
-        val cl = card("Call log on my website", "Every call event is encrypted on this phone and sent to your private calls page, so you can follow calls while the phone is away")
-        cl.addView(sw("Send call log to website", "cloud_log", false, "Needs the website password below"))
-        cl.addView(sw("Instant commands", "live_cmds", false, "Keeps a small notification on, so website buttons act within about a minute") { LiveService.sync(this) })
-        val clPass = EditText(this).apply {
-            hint = "Website password (the same one you type on the website)"; textSize = 14f
+
+        // ---------- shared OneVault account ----------
+        val cl = card("OneVault connection", "Pickup uses the same Vault account as OneVault for encrypted call logs and remote controls")
+        cl.addView(sw("Send call log to OneVault", "cloud_log", false, "Encrypted call events sync to your Vault account"))
+        cl.addView(sw("Instant commands", "live_cmds", false, "Keeps remote call controls responsive") { LiveService.sync(this) })
+        val vaultId = EditText(this).apply {
+            hint = "Vault user ID"; textSize = 14f; setSingleLine(true)
             setTextColor(cText); setHintTextColor(Color.parseColor("#8A9695"))
             background = shape(Color.parseColor("#F8FAFA"), 10, 1)
-            setPadding(dp(12), dp(10), dp(12), dp(10)); setSingleLine(true)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setText(Store.sp(this@MainActivity).getString("cl_vault_user", "232615"))
+        }
+        val vaultPassword = EditText(this).apply {
+            hint = "Vault password"; textSize = 14f; setSingleLine(true)
+            setTextColor(cText); setHintTextColor(Color.parseColor("#8A9695"))
+            background = shape(Color.parseColor("#F8FAFA"), 10, 1)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
-        cl.addView(clPass, lp(t = 8))
+        cl.addView(vaultId, lp(t = 8))
+        cl.addView(vaultPassword, lp(t = 8))
         val clInfo = tv("", 12f, cMuted)
         cl.addView(clInfo, lp(t = 6))
-        cl.addView(btn("Save and test") {
-            val pass = clPass.text.toString()
-            if (pass.length < 6) { clInfo.text = "Use a password of at least 6 characters."; return@btn }
-            clInfo.text = "Working... this takes a few seconds"
-            CloudLog.setup(this, pass) { ok, msg -> runOnUiThread { clInfo.text = msg; if (ok) clPass.setText("") } }
+        cl.addView(btn("Connect OneVault") {
+            val id = vaultId.text.toString().trim()
+            val pass = vaultPassword.text.toString()
+            if (id.isBlank() || pass.isBlank()) { clInfo.text = "Enter your Vault ID and password."; return@btn }
+            clInfo.text = "Connecting securely…"
+            CloudLog.setupVault(this, id, pass) { ok, msg ->
+                runOnUiThread { clInfo.text = msg; if (ok) vaultPassword.setText("") }
+            }
         }, lp(t = 8))
         // ---------- schedules ----------
         Store.normalizeShifts(this)
