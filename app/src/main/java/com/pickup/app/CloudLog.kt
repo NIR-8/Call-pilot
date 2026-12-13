@@ -168,7 +168,12 @@ object CloudLog {
                         .put("callLogsMigrated", JSONObject().put("booleanValue", true))
                         .put("updatedAt", JSONObject().put("integerValue", System.currentTimeMillis().toString())))
                     val markerCode = commit(JSONArray().put(JSONObject().put("update", marker)), bearer)
-                    if (markerCode !in listOf(200, 201)) throw IllegalStateException("Could not save the Pickup Vault migration status (HTTP " + markerCode + ").")
+                    // This marker is bookkeeping only. A stale Firestore rules deployment may
+                    // deny this optional metadata path even when Vault sign-in and call-log
+                    // access are valid. Do not block local key migration or connection on it.
+                    if (markerCode !in listOf(200, 201) && markerCode != 403) {
+                        throw IllegalStateException("Could not save the Pickup Vault migration status (HTTP " + markerCode + ").")
+                    }
                 }
                 val sealedKey = sealLocalSecret(key)
                 Store.sp(app).edit().putString("cl_salt", salt).putString("cl_key_enc", sealedKey.first)
