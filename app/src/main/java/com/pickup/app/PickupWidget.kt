@@ -13,7 +13,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Home-screen widget: mic button (voice command) + status + Stop. */
+/** Home-screen widget: status, busy timer and stop controls. */
 class PickupWidget : AppWidgetProvider() {
     override fun onUpdate(c: Context, m: AppWidgetManager, ids: IntArray) {
         for (id in ids) m.updateAppWidget(id, build(c))
