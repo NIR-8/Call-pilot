@@ -150,8 +150,10 @@ object CloudLog {
                 spec.clearPassword()
                 val newKey = Base64.decode(key, Base64.NO_WRAP)
                 val bearer = signed.getString("idToken")
-                if (oldKeyText != null && oldSalt.isNotBlank() && oldSalt != salt) {
-                    migrateLegacyCallLogs(app, bearer, Base64.decode(oldKeyText, Base64.NO_WRAP), newKey, salt)
+                if (oldKeyText != null && oldSalt.isNotBlank() && oldKeyText != key) {
+                    if (oldSalt != salt) {
+                        migrateLegacyCallLogs(app, bearer, Base64.decode(oldKeyText, Base64.NO_WRAP), newKey, salt)
+                    }
                     migrateQueuedCallLogs(app, Base64.decode(oldKeyText, Base64.NO_WRAP), newKey, salt)
                 }
                 val hasLocalLegacyKey = oldKeyText != null && oldSalt.isNotBlank()
