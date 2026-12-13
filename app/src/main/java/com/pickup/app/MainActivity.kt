@@ -591,7 +591,7 @@ class MainActivity : Activity() {
         val state=CloudLog.vaultConnectionStatus(this)
         vaultStatusLabel.text=when(state){"syncing"->"Vault syncing…";"synced"->"Vault connected · synced";"connected"->"Vault connected";"error"->"Vault sync issue";else->"Vault not connected"}
         vaultStatusDot.setTextColor(when(state){"syncing"->Color.parseColor("#FFD166");"synced","connected"->Color.parseColor("#B8E2C7");"error"->Color.parseColor("#FF8A80");else->Color.parseColor("#B0BEC5")})
-        if(state=="synced") vaultStatusDot.alpha=1f
+        if(state=="synced") android.animation.ObjectAnimator.ofFloat(vaultStatusDot,"alpha",0.35f,1f).apply{duration=833;repeatCount=android.animation.ValueAnimator.INFINITE;repeatMode=android.animation.ValueAnimator.REVERSE;start()}
     }
 
     override fun onResume() {
