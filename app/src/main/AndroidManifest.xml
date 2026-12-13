@@ -63,7 +63,5 @@
         </receiver>
         <activity android:name=".BusyTimeActivity" android:exported="false" android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Material.Light.Dialog"/>
-        <activity android:name=".VoiceActivity" android:exported="false" android:excludeFromRecents="true"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
     </application>
 </manifest>
