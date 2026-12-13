@@ -281,12 +281,6 @@ class MainActivity : Activity() {
             }
             return s
         }
-        fun voiceRun(extra: String) {
-            saveAll()
-            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                startForegroundService(Intent(this, AssistantService::class.java).putExtra(extra, true))
-            } else Toast.makeText(this, "Grant permissions first (Setup, step 1)", Toast.LENGTH_SHORT).show()
-        }
         fun two(a: View, b: View, host: LinearLayout) {
             val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             r.addView(a, lp(0, wt = 1f, r = 5)); r.addView(b, lp(0, wt = 1f, l = 5))
@@ -388,7 +382,6 @@ class MainActivity : Activity() {
             "1. Grant permissions" to {
                 requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.SEND_SMS,
                     Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.POST_NOTIFICATIONS,
-                    Manifest.permission.RECORD_AUDIO, Manifest.permission.READ_PHONE_STATE,
                     Manifest.permission.READ_CALL_LOG), 1)
             },
             "2. Set as call screening app" to {
@@ -688,9 +681,7 @@ class MainActivity : Activity() {
 
     private fun refreshStatus() {
         fun perm(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
-        val voice = Store.sp(this).getString("voice_last", "") ?: ""
         val items = listOf(
-            Triple(perm(Manifest.permission.RECORD_AUDIO), "Microphone", true),
             Triple(perm(Manifest.permission.SEND_SMS), "Send SMS", true),
             Triple(perm(Manifest.permission.READ_CONTACTS), "Contacts", true),
             Triple(perm(Manifest.permission.ANSWER_PHONE_CALLS), "Answer calls", true),
