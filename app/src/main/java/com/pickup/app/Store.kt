@@ -275,6 +275,13 @@ object Store {
             val p = it.split("|", limit = 3)
             if (p.size == 3) Triple(p[0].toLongOrNull() ?: 0L, p[1], p[2]) else null
         }
+    fun handledPinned(c: Context, time:Long):Boolean = (sp(c).getString("handled_pins","") ?: "").split(",").contains(time.toString())
+    fun pinHandled(c:Context,time:Long,pinned:Boolean) {
+        val ids=(sp(c).getString("handled_pins","") ?: "").split(",").filter { it.isNotBlank() }.toMutableSet()
+        if(pinned) ids.add(time.toString()) else ids.remove(time.toString())
+        sp(c).edit().putString("handled_pins",ids.joinToString(",")).apply()
+    }
+
     fun log(c: Context, line: String) {
         val t = SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(Date())
         purgeOld(c)
@@ -294,12 +301,13 @@ object Store {
         try {
             val now = System.currentTimeMillis(); val cut = now - KEEP_MS
             val p = sp(c); val ed = p.edit(); var changed = false
+            val pinnedHandled=(p.getString("handled_pins","") ?: "").split(",").toSet()
             fun clean(key: String, stampOld: Boolean) {
                 val cur = p.getString(key, "") ?: ""
                 if (cur.isEmpty()) return
                 val out = cur.split("\n").filter { it.isNotBlank() }.mapNotNull { l ->
                     val ts = l.substringBefore("|").toLongOrNull()
-                    if (ts == null) (if (stampOld) "$now|$l" else null) else if (ts >= cut) l else null
+                    if (ts == null) (if (stampOld) "$now|$l" else null) else if (ts >= cut || (key=="handled" && ts.toString() in pinnedHandled)) l else null
                 }.joinToString("\n")
                 if (out != cur) { ed.putString(key, out); changed = true }
             }
