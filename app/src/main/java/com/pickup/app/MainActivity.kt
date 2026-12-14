@@ -84,20 +84,58 @@ class MainActivity : Activity() {
         val prefs = Store.sp(this)
         val state = CloudLog.vaultConnectionStatus(this)
         if (state == "connected" || state == "synced" || prefs.getBoolean("vault_onboarding_skipped", false)) return
-        val message = "Connect this app to your OneVault account to sync supported data across your NIR8 apps. You can skip and connect later from settings."
-        val choices = arrayOf("Sign in to OneVault", "Create Vault ID", "Skip for now")
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Stay connected with OneVault")
-            .setMessage(message)
-            .setItems(choices) { _, which ->
-                when (which) {
-                    0 -> showVaultWelcomeSignIn()
-                    1 -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://nir-8.github.io/OneVault/?create=1")))
-                    2 -> prefs.edit().putBoolean("vault_onboarding_skipped", true).apply()
-                }
-            }
-            .setCancelable(true)
-            .show()
+        val dialog = android.app.Dialog(this)
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(28), dp(32), dp(28), dp(32))
+            setBackgroundColor(cBg)
+        }
+        val icon = ImageView(this).apply {
+            setImageDrawable(packageManager.getApplicationIcon(packageName))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        page.addView(icon, LinearLayout.LayoutParams(dp(92), dp(92)).apply { gravity = Gravity.CENTER; bottomMargin = dp(22) })
+        page.addView(TextView(this).apply {
+            text = "CALLPILOT"
+            textSize = 25f; typeface = android.graphics.Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+            setTextColor(cText)
+        })
+        page.addView(TextView(this).apply {
+            text = "Every Call. Smarter Handling."
+            textSize = 14f; gravity = Gravity.CENTER; setTextColor(cMuted)
+            setPadding(0, dp(8), 0, dp(20))
+        })
+        page.addView(TextView(this).apply {
+            text = "Use one Vault account to connect supported NIR8 app data. Your calls remain available on this device."
+            textSize = 15f; gravity = Gravity.CENTER; setTextColor(cText)
+            setPadding(0, 0, 0, dp(28))
+        })
+        fun action(label: String, onTap: () -> Unit) {
+            page.addView(Button(this).apply {
+                text = label; isAllCaps = false; textSize = 15f
+                setOnClickListener { onTap() }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).apply { bottomMargin = dp(10) })
+        }
+        action("Sign in with Vault ID", { dialog.dismiss(); showVaultWelcomeSignIn() })
+        action("Create a new Vault ID", {
+            dialog.dismiss()
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://nir-8.github.io/OneVault/?create=1")))
+        })
+        action("Continue as guest", {
+            prefs.edit().putBoolean("vault_onboarding_skipped", true).apply()
+            dialog.dismiss()
+        })
+        page.addView(TextView(this).apply {
+            text = "You can connect later in settings. OneVault does not need to be installed."
+            textSize = 12f; gravity = Gravity.CENTER; setTextColor(cMuted)
+            setPadding(0, dp(14), 0, 0)
+        })
+        dialog.setContentView(page)
+        dialog.setCancelable(false)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.show()
+        dialog.window?.setLayout(android.view.WindowManager.LayoutParams.MATCH_PARENT, android.view.WindowManager.LayoutParams.MATCH_PARENT)
     }
 
     private fun showVaultWelcomeSignIn() {
