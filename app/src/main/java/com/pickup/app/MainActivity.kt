@@ -86,7 +86,7 @@ class MainActivity : Activity() {
         if (state == "connected" || state == "synced" || prefs.getBoolean("vault_onboarding_skipped", false)) return
         val message = "Connect this app to your OneVault account to sync supported data across your NIR8 apps. You can skip and connect later from settings."
         val choices = arrayOf("Sign in to OneVault", "Create Vault ID", "Skip for now")
-        androidx.appcompat.app.AlertDialog.Builder(this)
+        android.app.AlertDialog.Builder(this)
             .setTitle("Stay connected with OneVault")
             .setMessage(message)
             .setItems(choices) { _, which ->
@@ -105,7 +105,7 @@ class MainActivity : Activity() {
         val user = EditText(this).apply { hint = "Vault user ID"; setSingleLine(true) }
         val pass = EditText(this).apply { hint = "Vault password"; setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD }
         box.addView(user); box.addView(pass)
-        androidx.appcompat.app.AlertDialog.Builder(this)
+        android.app.AlertDialog.Builder(this)
             .setTitle("Sign in to OneVault").setMessage("Use the same Vault ID and password as your other NIR8 apps.")
             .setView(box).setNegativeButton("Cancel", null)
             .setNeutralButton("Create Vault ID") { _, _ -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://nir-8.github.io/OneVault/?create=1"))) }
