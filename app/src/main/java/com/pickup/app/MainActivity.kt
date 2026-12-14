@@ -120,7 +120,7 @@ class MainActivity : Activity() {
         action("Sign in with Vault ID", { dialog.dismiss(); showVaultWelcomeSignIn() })
         action("Create a new Vault ID", {
             dialog.dismiss()
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://nir-8.github.io/OneVault/?create=1")))
+            showVaultRegistration()
         })
         action("Continue as guest", {
             prefs.edit().putBoolean("vault_onboarding_skipped", true).apply()
@@ -138,6 +138,29 @@ class MainActivity : Activity() {
         dialog.window?.setLayout(android.view.WindowManager.LayoutParams.MATCH_PARENT, android.view.WindowManager.LayoutParams.MATCH_PARENT)
     }
 
+    private fun showVaultRegistration() {
+        val dialog = android.app.Dialog(this)
+        val shell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(cBg) }
+        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), dp(8), dp(12), dp(8)); setBackgroundColor(cText) }
+        header.addView(TextView(this).apply { text = "ONEVAULT REGISTRATION"; textSize = 14f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE) }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        header.addView(Button(this).apply { text = "Close"; isAllCaps = false; setOnClickListener { dialog.dismiss() } })
+        val web = android.webkit.WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.databaseEnabled = true
+            webChromeClient = android.webkit.WebChromeClient()
+            webViewClient = android.webkit.WebViewClient()
+            loadUrl("https://nir-8.github.io/OneVault/?create=1")
+        }
+        shell.addView(header)
+        shell.addView(web, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        dialog.setContentView(shell)
+        dialog.setOnDismissListener { web.destroy() }
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout(android.view.WindowManager.LayoutParams.MATCH_PARENT, android.view.WindowManager.LayoutParams.MATCH_PARENT)
+    }
+
     private fun showVaultWelcomeSignIn() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
         val user = EditText(this).apply { hint = "Vault user ID"; setSingleLine(true) }
@@ -146,7 +169,7 @@ class MainActivity : Activity() {
         android.app.AlertDialog.Builder(this)
             .setTitle("Sign in to OneVault").setMessage("Use the same Vault ID and password as your other NIR8 apps.")
             .setView(box).setNegativeButton("Cancel", null)
-            .setNeutralButton("Create Vault ID") { _, _ -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://nir-8.github.io/OneVault/?create=1"))) }
+            .setNeutralButton("Create Vault ID") { _, _ -> showVaultRegistration() }
             .setPositiveButton("Connect & sync", null)
             .create().also { dialog ->
                 dialog.setOnShowListener {
@@ -637,7 +660,7 @@ class MainActivity : Activity() {
             }
         }, lp(t = 8))
         cl.addView(btn("Create Vault ID") {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://nir-8.github.io/OneVault/?create=1")))
+            showVaultRegistration()
         }, lp(t = 8))
         // ---------- schedules ----------
         Store.normalizeShifts(this)
