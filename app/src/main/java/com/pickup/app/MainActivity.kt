@@ -83,7 +83,7 @@ class MainActivity : Activity() {
     private fun showVaultWelcomeIfNeeded() {
         val prefs = Store.sp(this)
         val state = CloudLog.vaultConnectionStatus(this)
-        if (state == "connected" || state == "synced" || prefs.getBoolean("vault_onboarding_skipped", false)) return
+        if (state == "connected" || state == "synced" || prefs.getInt("vault_onboarding_version", 0) >= 2) return
         val dialog = android.app.Dialog(this)
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -123,7 +123,7 @@ class MainActivity : Activity() {
             showVaultRegistration()
         })
         action("Continue as guest", {
-            prefs.edit().putBoolean("vault_onboarding_skipped", true).apply()
+            prefs.edit().putBoolean("vault_onboarding_skipped", true).putInt("vault_onboarding_version", 2).apply()
             dialog.dismiss()
         })
         page.addView(TextView(this).apply {
