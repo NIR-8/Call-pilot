@@ -72,7 +72,65 @@ class MainActivity : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        try { build() } catch (e: Throwable) { showCrash(e) }
+        try { build(); window.decorView.post { showVaultWelcomeIfNeeded() } } catch (e: Throwable) { showCrash(e) }
+    }
+
+    /**
+     * First-run Vault connection. Skipping is remembered; users can still connect later
+     * from the OneVault connection section. Credentials are handed directly to CloudLog,
+     * which owns the existing secure sign-in/session implementation.
+     */
+    private fun showVaultWelcomeIfNeeded() {
+        val prefs = Store.sp(this)
+        val state = CloudLog.vaultConnectionStatus(this)
+        if (state == "connected" || state == "synced" || prefs.getBoolean("vault_onboarding_skipped", false)) return
+        val message = "Connect this app to your OneVault account to sync supported data across your NIR8 apps. You can skip and connect later from settings."
+        val choices = arrayOf("Sign in to OneVault", "Create Vault ID", "Skip for now")
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Stay connected with OneVault")
+            .setMessage(message)
+            .setItems(choices) { _, which ->
+                when (which) {
+                    0 -> showVaultWelcomeSignIn()
+                    1 -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://nir-8.github.io/OneVault/?create=1")))
+                    2 -> prefs.edit().putBoolean("vault_onboarding_skipped", true).apply()
+                }
+            }
+            .setCancelable(true)
+            .show()
+    }
+
+    private fun showVaultWelcomeSignIn() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        val user = EditText(this).apply { hint = "Vault user ID"; setSingleLine(true) }
+        val pass = EditText(this).apply { hint = "Vault password"; setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD }
+        box.addView(user); box.addView(pass)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Sign in to OneVault").setMessage("Use the same Vault ID and password as your other NIR8 apps.")
+            .setView(box).setNegativeButton("Cancel", null)
+            .setNeutralButton("Create Vault ID") { _, _ -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://nir-8.github.io/OneVault/?create=1"))) }
+            .setPositiveButton("Connect & sync", null)
+            .create().also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(-1).setOnClickListener {
+                        val id = user.text.toString().trim()
+                        val password = pass.text.toString()
+                        if (id.isBlank() || password.isBlank()) {
+                            Toast.makeText(this, "Enter your Vault ID and password.", Toast.LENGTH_SHORT).show()
+                            return@setOnClickListener
+                        }
+                        dialog.getButton(-1).isEnabled = false
+                        CloudLog.setupVault(this, id, password) { ok, result ->
+                            runOnUiThread {
+                                dialog.getButton(-1).isEnabled = true
+                                Toast.makeText(this, result, Toast.LENGTH_LONG).show()
+                                if (ok) { dialog.dismiss(); updateVaultStatusBadge() }
+                            }
+                        }
+                    }
+                }
+                dialog.show()
+            }
     }
 
     /** If building the screen ever fails, show the error instead of silently closing. */
