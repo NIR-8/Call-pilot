@@ -161,37 +161,39 @@ class MainActivity : Activity() {
         dialog.window?.setLayout(android.view.WindowManager.LayoutParams.MATCH_PARENT, android.view.WindowManager.LayoutParams.MATCH_PARENT)
     }
 
+    /** Full-screen shared OneVault sign-in; retains CloudLog's existing session setup. */
     private fun showVaultWelcomeSignIn() {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
-        val user = EditText(this).apply { hint = "Vault user ID"; setSingleLine(true) }
+        val dialog = android.app.Dialog(this)
+        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(24), dp(24), dp(24)); setBackgroundColor(cBg) }
+        val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        heading.addView(TextView(this).apply { text = "Connect OneVault"; textSize = 25f; typeface = Typeface.DEFAULT_BOLD; setTextColor(cText) }, LinearLayout.LayoutParams(0, -2, 1f))
+        heading.addView(Button(this).apply { text = "Close"; isAllCaps = false; setOnClickListener { dialog.dismiss() } })
+        page.addView(heading)
+        page.addView(TextView(this).apply { text = "One Vault. One Password. All Your Logins."; textSize = 14f; setTextColor(cMuted); setPadding(0, dp(10), 0, dp(8)) })
+        page.addView(TextView(this).apply { text = "Use the same Vault ID and password as your other NIR8 apps to connect supported app data."; textSize = 15f; setTextColor(cText); setPadding(0, 0, 0, dp(24)) })
+        val user = EditText(this).apply { hint = "Vault user ID"; setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS }
         val pass = EditText(this).apply { hint = "Vault password"; setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD }
-        box.addView(user); box.addView(pass)
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Sign in to OneVault").setMessage("Use the same Vault ID and password as your other NIR8 apps.")
-            .setView(box).setNegativeButton("Cancel", null)
-            .setNeutralButton("Create Vault ID") { _, _ -> showVaultRegistration() }
-            .setPositiveButton("Connect & sync", null)
-            .create().also { dialog ->
-                dialog.setOnShowListener {
-                    dialog.getButton(-1).setOnClickListener {
-                        val id = user.text.toString().trim()
-                        val password = pass.text.toString()
-                        if (id.isBlank() || password.isBlank()) {
-                            Toast.makeText(this, "Enter your Vault ID and password.", Toast.LENGTH_SHORT).show()
-                            return@setOnClickListener
-                        }
-                        dialog.getButton(-1).isEnabled = false
-                        CloudLog.setupVault(this, id, password) { ok, result ->
-                            runOnUiThread {
-                                dialog.getButton(-1).isEnabled = true
-                                Toast.makeText(this, result, Toast.LENGTH_LONG).show()
-                                if (ok) { dialog.dismiss(); updateVaultStatusBadge() }
-                            }
-                        }
-                    }
+        page.addView(user, LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(12) })
+        page.addView(pass, LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(18) })
+        val connect = Button(this).apply { text = "Connect & sync"; isAllCaps = false }
+        page.addView(connect, LinearLayout.LayoutParams(-1, dp(54)).apply { bottomMargin = dp(10) })
+        page.addView(Button(this).apply { text = "Create a new Vault ID"; isAllCaps = false; setOnClickListener { dialog.dismiss(); showVaultRegistration() } }, LinearLayout.LayoutParams(-1, dp(50)))
+        connect.setOnClickListener {
+            val id = user.text.toString().trim()
+            val password = pass.text.toString()
+            if (id.isBlank() || password.isBlank()) { Toast.makeText(this, "Enter your Vault ID and password.", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+            connect.isEnabled = false; connect.text = "Connecting…"
+            CloudLog.setupVault(this, id, password) { ok, result ->
+                runOnUiThread {
+                    connect.isEnabled = true
+                    Toast.makeText(this, result, Toast.LENGTH_LONG).show()
+                    if (ok) { dialog.dismiss(); updateVaultStatusBadge() }
                 }
-                dialog.show()
             }
+        }
+        dialog.setContentView(page); dialog.setCancelable(true); dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout(android.view.WindowManager.LayoutParams.MATCH_PARENT, android.view.WindowManager.LayoutParams.MATCH_PARENT)
     }
 
     /** If building the screen ever fails, show the error instead of silently closing. */
