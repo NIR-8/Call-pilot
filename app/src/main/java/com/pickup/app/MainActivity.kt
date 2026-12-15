@@ -48,6 +48,7 @@ class MainActivity : Activity() {
     private val prefL = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> try { dashRefresh() } catch (e: Throwable) { } }
     private val fields = mutableListOf<Pair<String, EditText>>()
     private var tts: TextToSpeech? = null
+    private var dashboardBuilt = false
 
     // ---- palette ----
     private val cPrimary = Color.parseColor("#00796B")
@@ -72,70 +73,138 @@ class MainActivity : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        try { build(); window.decorView.post { showVaultWelcomeIfNeeded() } } catch (e: Throwable) { showCrash(e) }
+        try {
+            if (!showVaultWelcomeIfNeeded()) enterDashboard()
+        } catch (e: Throwable) { showCrash(e) }
+    }
+
+    private fun enterDashboard() {
+        if (dashboardBuilt) return
+        try {
+            build()
+            dashboardBuilt = true
+            updateVaultStatusBadge()
+            resumeDashboardWork()
+        } catch (e: Throwable) { showCrash(e) }
+    }
+
+    private fun resumeDashboardWork() {
+        try {
+            if (shownOffline != Net.offline(this)) { recreate(); return }
+            refreshStatus(); busyRefresh(); annRefresh(); handledRefresh(); dashRefresh()
+            startDash(); Heartbeat.schedule(this); LiveService.sync(this)
+            PickupWidget.refresh(this); Updater.autoCheck(this)
+        } catch (e: Throwable) { }
     }
 
     /**
-     * First-run Vault connection. Skipping is remembered; users can still connect later
-     * from the OneVault connection section. Credentials are handed directly to CloudLog,
-     * which owns the existing secure sign-in/session implementation.
+     * The approved full-screen OneVault login is the launch page. The dashboard is
+     * not built behind it; guest and successful sign-in explicitly enter the app.
      */
-    private fun showVaultWelcomeIfNeeded() {
+    private fun showVaultWelcomeIfNeeded(): Boolean {
         val prefs = Store.sp(this)
         val state = CloudLog.vaultConnectionStatus(this)
-        if (state == "connected" || state == "synced" || prefs.getInt("vault_onboarding_version", 0) >= 2) return
+        if (state == "connected" || state == "synced" || prefs.getInt("vault_onboarding_version", 0) >= 2) return false
+
         val dialog = android.app.Dialog(this)
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(28), dp(32), dp(28), dp(32))
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(26), dp(26), dp(26), dp(22))
             setBackgroundColor(cBg)
         }
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(page) }
         val icon = ImageView(this).apply {
             setImageDrawable(packageManager.getApplicationIcon(packageName))
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
-        page.addView(icon, LinearLayout.LayoutParams(dp(92), dp(92)).apply { gravity = Gravity.CENTER; bottomMargin = dp(22) })
+        page.addView(icon, LinearLayout.LayoutParams(dp(78), dp(78)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(14) })
         page.addView(TextView(this).apply {
-            text = "CALLPILOT"
-            textSize = 25f; typeface = android.graphics.Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+            text = "WELCOME TO CALLPILOT"
+            textSize = 23f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
             setTextColor(cText)
         })
         page.addView(TextView(this).apply {
             text = "Every Call. Smarter Handling."
             textSize = 14f; gravity = Gravity.CENTER; setTextColor(cMuted)
-            setPadding(0, dp(8), 0, dp(20))
+            setPadding(0, dp(7), 0, dp(18))
         })
-        page.addView(TextView(this).apply {
-            text = "Use one Vault account to connect supported NIR8 app data. Your calls remain available on this device."
-            textSize = 15f; gravity = Gravity.CENTER; setTextColor(cText)
-            setPadding(0, 0, 0, dp(28))
-        })
-        fun action(label: String, onTap: () -> Unit) {
-            page.addView(Button(this).apply {
-                text = label; isAllCaps = false; textSize = 15f
-                setOnClickListener { onTap() }
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).apply { bottomMargin = dp(10) })
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            background = shape(cCard, 18, 1, cLine)
         }
-        action("Sign in with Vault ID", { dialog.dismiss(); showVaultWelcomeSignIn() })
-        action("Create a new Vault ID", {
-            dialog.dismiss()
-            showVaultRegistration()
+        card.addView(TextView(this).apply {
+            text = "Connect with OneVault"
+            textSize = 18f; typeface = Typeface.DEFAULT_BOLD; setTextColor(cText)
         })
-        action("Continue as guest", {
-            prefs.edit().putBoolean("vault_onboarding_skipped", true).putInt("vault_onboarding_version", 2).apply()
-            dialog.dismiss()
+        card.addView(TextView(this).apply {
+            text = "Use the same Vault ID and password across supported NIR8 apps. CallPilot remains usable on this device if you continue as a guest."
+            textSize = 13f; setTextColor(cMuted); setPadding(0, dp(7), 0, dp(14))
         })
+        val user = EditText(this).apply {
+            hint = "OneVault ID"; setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            setPadding(dp(14), 0, dp(14), 0); background = shape(cBg, 12, 1, cLine)
+        }
+        val pass = EditText(this).apply {
+            hint = "OneVault password"; setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setPadding(dp(14), 0, dp(14), 0); background = shape(cBg, 12, 1, cLine)
+        }
+        card.addView(user, LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(10) })
+        card.addView(pass, LinearLayout.LayoutParams(-1, dp(52)))
+        page.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
+
+        val signIn = Button(this).apply { text = "Sign in & sync securely"; isAllCaps = false; textSize = 15f }
+        page.addView(signIn, LinearLayout.LayoutParams(-1, dp(54)).apply { bottomMargin = dp(9) })
+        signIn.setOnClickListener {
+            val id = user.text.toString().trim()
+            val password = pass.text.toString()
+            if (id.isBlank() || password.isBlank()) {
+                Toast.makeText(this, "Enter your OneVault ID and password.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            signIn.isEnabled = false; signIn.text = "Connecting…"
+            CloudLog.setupVault(this, id, password) { ok, result ->
+                runOnUiThread {
+                    Toast.makeText(this, result, Toast.LENGTH_LONG).show()
+                    if (ok) {
+                        prefs.edit().putBoolean("vault_onboarding_skipped", false).putInt("vault_onboarding_version", 2).apply()
+                        dialog.dismiss()
+                        enterDashboard()
+                    } else {
+                        signIn.isEnabled = true; signIn.text = "Sign in & sync securely"
+                    }
+                }
+            }
+        }
+        page.addView(Button(this).apply {
+            text = "Create a new Vault ID"; isAllCaps = false
+            setOnClickListener { dialog.dismiss(); showVaultRegistration() }
+        }, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(8) })
         page.addView(TextView(this).apply {
-            text = "You can connect later in settings. OneVault does not need to be installed."
-            textSize = 12f; gravity = Gravity.CENTER; setTextColor(cMuted)
-            setPadding(0, dp(14), 0, 0)
+            text = "Continue without login"
+            textSize = 14f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+            setTextColor(cMuted); setPadding(dp(12), dp(13), dp(12), dp(13))
+            setOnClickListener {
+                prefs.edit().putBoolean("vault_onboarding_skipped", true).putInt("vault_onboarding_version", 2).apply()
+                dialog.dismiss()
+                enterDashboard()
+            }
+        }, LinearLayout.LayoutParams(-1, dp(50)))
+        page.addView(TextView(this).apply {
+            text = "One Vault. One Password. All Your Logins."
+            textSize = 11f; gravity = Gravity.CENTER; setTextColor(cMuted)
+            setPadding(dp(8), dp(8), dp(8), 0)
         })
-        dialog.setContentView(page)
+        dialog.setContentView(scroll)
         dialog.setCancelable(false)
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.setCanceledOnTouchOutside(false)
         dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
         dialog.window?.setLayout(android.view.WindowManager.LayoutParams.MATCH_PARENT, android.view.WindowManager.LayoutParams.MATCH_PARENT)
+        return true
     }
 
     private fun showVaultRegistration() {
@@ -155,7 +224,10 @@ class MainActivity : Activity() {
         shell.addView(header)
         shell.addView(web, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         dialog.setContentView(shell)
-        dialog.setOnDismissListener { web.destroy() }
+        dialog.setOnDismissListener {
+            web.destroy()
+            if (!dashboardBuilt) showVaultWelcomeIfNeeded()
+        }
         dialog.show()
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
         dialog.window?.setLayout(android.view.WindowManager.LayoutParams.MATCH_PARENT, android.view.WindowManager.LayoutParams.MATCH_PARENT)
@@ -717,11 +789,9 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (!dashboardBuilt) return
         if(::vaultStatusLabel.isInitialized) updateVaultStatusBadge()
-        try {
-            if (shownOffline != Net.offline(this)) { recreate(); return }   // switched from the widget or quick settings
-            refreshStatus(); busyRefresh(); annRefresh(); handledRefresh(); dashRefresh(); startDash(); Heartbeat.schedule(this); LiveService.sync(this); PickupWidget.refresh(this); Updater.autoCheck(this)
-        } catch (e: Throwable) { }
+        resumeDashboardWork()
     }
 
     private fun startDash() {
