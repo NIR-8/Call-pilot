@@ -1,1 +1,1 @@
-<bitmap xmlns:android="http://schemas.android.com/apk/res/android" android:src="@drawable/ic_callpilot_art" android:gravity="center" />
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android" android:src="@drawable/ic_callpilot_art" android:gravity="fill" />
