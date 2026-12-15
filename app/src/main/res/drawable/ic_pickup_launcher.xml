@@ -1,7 +1,1 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#061F50" android:pathData="M18,0h72a18,18 0,0 1,18 18v72a18,18 0,0 1,-18 18h-72a18,18 0,0 1,-18 -18v-72a18,18 0,0 1,18 -18z"/>
-    <path android:fillColor="#F5FCFF" android:pathData="M28,22c-5,-4 -12,-2 -15,4l-5,10c-3,7 4,24 19,39c15,15 32,22 39,18l10,-5c6,-3 8,-10 4,-15L67,63c-4,-4 -10,-4 -14,0l-6,6c-8,-5 -14,-11 -19,-19l6,-6c4,-4 4,-10 0,-14z"/>
-    <path android:fillColor="#00000000" android:strokeColor="#22D3EE" android:strokeWidth="1" android:strokeLineCap="round" android:pathData="M63,25c12,4 20,12 24,24"/>
-    <path android:fillColor="#00000000" android:strokeColor="#22D3EE" android:strokeWidth="1" android:strokeLineCap="round" android:pathData="M66,12c19,5 31,17 36,36"/>
-    <path android:fillColor="#18C9D1" android:pathData="M53,82q12,9 24,1q-7,17 -25,13z"/>
-</vector>
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android" android:src="@drawable/ic_callpilot_art" android:gravity="fill" />
