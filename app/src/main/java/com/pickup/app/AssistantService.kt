@@ -37,6 +37,23 @@ class AssistantService : Service(), TextToSpeech.OnInitListener {
     override fun onBind(i: Intent?): IBinder? = null
 
     override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
+        // A service can receive another start while the previous announcement is still active.
+        // Tear down its timer, TTS player and phone-state listener before creating the next run.
+        h.removeCallbacksAndMessages(null)
+        try { tts?.stop(); tts?.shutdown(); mp?.stop(); mp?.release() } catch (_: Exception) { }
+        tts = null
+        mp = null
+        try {
+            val previous = tcb
+            val tm = getSystemService(TelephonyManager::class.java)
+            if (previous != null && Build.VERSION.SDK_INT >= 31 && previous is TelephonyCallback)
+                tm.unregisterTelephonyCallback(previous)
+            else if (previous is PhoneStateListener) @Suppress("DEPRECATION") tm.listen(previous, PhoneStateListener.LISTEN_NONE)
+        } catch (_: Exception) { }
+        tcb = null
+        finished = false
+        destroyed = false
+        sawRinging = false
         test = i?.getBooleanExtra("test", false) ?: false
         preview = i?.getBooleanExtra("preview", false) ?: false
         val demo = test || preview
@@ -62,7 +79,7 @@ class AssistantService : Service(), TextToSpeech.OnInitListener {
         startAt = android.os.SystemClock.elapsedRealtime()
         if (!demo) watchCall()
         tts = TextToSpeech(this, this)
-        h.postDelayed({ stopSelf() }, 60_000)
+        h.postDelayed({ stopSelfResult(id) }, 60_000)
         return START_NOT_STICKY
     }
 
