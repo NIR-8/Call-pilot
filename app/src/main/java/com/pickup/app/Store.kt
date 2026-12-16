@@ -156,14 +156,36 @@ object Store {
     }
 
     /** Remember which SIM received the latest call so the SMS reply can go out from the same SIM. */
+    /** Remember the SIM per caller; one global last-used SIM is wrong when callers use different SIMs. */
     fun rememberSub(c: Context, k: String, id: Int) {
-        if (k.isNotEmpty()) sp(c).edit().putString("sub", "$k:$id").apply()
+        if (k.isEmpty()) return
+        synchronized(this) {
+            val now = System.currentTimeMillis()
+            val entries = (sp(c).getString("sub_map", "") ?: "").split("\n").mapNotNull { line ->
+                val p = line.split(":")
+                if (p.size == 3) {
+                    val at = p[2].toLongOrNull() ?: 0L
+                    val sub = p[1].toIntOrNull()
+                    if (sub != null && now - at < 7L * 24 * 60 * 60 * 1000) Triple(p[0], sub, at) else null
+                } else null
+            }.filterNot { it.first == k }
+            val updated = (entries + Triple(k, id, now)).takeLast(100)
+            sp(c).edit().putString("sub_map", updated.joinToString("\n") { "${it.first}:${it.second}:${it.third}" }).apply()
+        }
     }
 
     fun subFor(c: Context, number: String): Int? {
         val k = key(number)
-        val s = sp(c).getString("sub", "") ?: ""
-        return if (k.isNotEmpty() && s.startsWith("$k:")) s.substringAfter(":").toIntOrNull() else null
+        if (k.isEmpty()) return null
+        val now = System.currentTimeMillis()
+        val mapped = (sp(c).getString("sub_map", "") ?: "").split("\n").firstNotNullOfOrNull { line ->
+            val p = line.split(":")
+            if (p.size == 3 && p[0] == k && (p[2].toLongOrNull() ?: 0L) > now - 7L * 24 * 60 * 60 * 1000) p[1].toIntOrNull() else null
+        }
+        if (mapped != null) return mapped
+        // Preserve the last caller's SIM choice from versions that stored a single entry.
+        val legacy = sp(c).getString("sub", "") ?: ""
+        return if (legacy.startsWith("$k:")) legacy.substringAfter(":").toIntOrNull() else null
     }
 
     val defStart = intArrayOf(0, 23 * 60, 6 * 60, 14 * 60, 22 * 60, 10 * 60)
