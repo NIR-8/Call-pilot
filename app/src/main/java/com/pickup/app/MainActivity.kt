@@ -761,6 +761,7 @@ class MainActivity : Activity() {
         // ---------- activity ----------
         val upd = card("App update")
         upd.addView(tv("Installed: v" + Updater.installedName(this), 13f, cText), lp(t = 8))
+        upd.addView(tv("Release date: 16 Dec 2026", 12f, cMuted), lp(t = 4))
         upd.addView(btn("Check for updates") { Updater.checkNow(this) }, lp(t = 8))
 
 
