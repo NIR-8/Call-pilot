@@ -52,7 +52,6 @@ jobs:
         run: |
           test -f app/build.gradle.kts
           test -f app/src/main/AndroidManifest.xml
-          test -f app/debug.keystore
 
       - name: Build debug APK
         run: gradle --no-daemon --stacktrace assembleDebug
@@ -65,25 +64,3 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  release:
-    if: github.ref == 'refs/heads/main'
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Download APK artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: pickup-debug-apk-${{ github.run_number }}
-          path: dist
-
-      - name: Publish GitHub release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: pickup-${{ github.run_number }}
-          generate_release_notes: true
-          name: Pickup APK ${{ github.run_number }}
-          files: dist/app-debug.apk
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
