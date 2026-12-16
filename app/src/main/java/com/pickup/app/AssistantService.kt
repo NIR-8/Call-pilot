@@ -17,7 +17,7 @@ import java.io.File
 import java.util.Locale
 
 /** Announces the caller. Call decisions are made with notification buttons; this service never opens the microphone. */
-class AssistantService : Service(), TextToSpeech.OnInitListener {
+class AssistantService : Service() {
     private var tts: TextToSpeech? = null
     private var mp: MediaPlayer? = null
     private val h = Handler(Looper.getMainLooper())
@@ -37,6 +37,23 @@ class AssistantService : Service(), TextToSpeech.OnInitListener {
     override fun onBind(i: Intent?): IBinder? = null
 
     override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
+        // A service can receive another start while the previous announcement is still active.
+        // Tear down its timer, TTS player and phone-state listener before creating the next run.
+        h.removeCallbacksAndMessages(null)
+        try { tts?.stop(); tts?.shutdown(); mp?.stop(); mp?.release() } catch (_: Exception) { }
+        tts = null
+        mp = null
+        try {
+            val previous = tcb
+            val tm = getSystemService(TelephonyManager::class.java)
+            if (previous != null && Build.VERSION.SDK_INT >= 31 && previous is TelephonyCallback)
+                tm.unregisterTelephonyCallback(previous)
+            else if (previous is PhoneStateListener) @Suppress("DEPRECATION") tm.listen(previous, PhoneStateListener.LISTEN_NONE)
+        } catch (_: Exception) { }
+        tcb = null
+        finished = false
+        destroyed = false
+        sawRinging = false
         test = i?.getBooleanExtra("test", false) ?: false
         preview = i?.getBooleanExtra("preview", false) ?: false
         val demo = test || preview
@@ -55,19 +72,26 @@ class AssistantService : Service(), TextToSpeech.OnInitListener {
                 startForeground(7, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
             else startForeground(7, n)
         } catch (e: Exception) {
-            Store.log(this, "Announcement foreground mode unavailable: ${e.javaClass.simpleName}")
+            Store.log(this, "Announcement foreground start failed: ${e.javaClass.simpleName}")
+            stopSelf(id)
+            return START_NOT_STICKY
         }
         startAt = android.os.SystemClock.elapsedRealtime()
         if (!demo) watchCall()
-        tts = TextToSpeech(this, this)
-        h.postDelayed({ stopSelf() }, 60_000)
+        lateinit var createdTts: TextToSpeech
+        createdTts = TextToSpeech(this) { status ->
+            if (tts === createdTts) onTtsInit(status, createdTts)
+        }
+        tts = createdTts
+        h.postDelayed({ stopSelfResult(id) }, 60_000)
         return START_NOT_STICKY
     }
 
-    override fun onInit(status: Int) {
-        if (status != TextToSpeech.SUCCESS || destroyed) { stopSelf(); return }
+    private fun onTtsInit(status: Int, source: TextToSpeech) {
+        if (tts !== source || destroyed) return
+        if (status != TextToSpeech.SUCCESS) { stopSelf(); return }
         val sp = Store.sp(this)
-        tts?.setAudioAttributes(AudioAttributes.Builder()
+        source.setAudioAttributes(AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
         val lang = sp.getString("lang", "") ?: ""
@@ -88,8 +112,8 @@ class AssistantService : Service(), TextToSpeech.OnInitListener {
         tts?.setPitch(sp.getInt("pitch", 100) / 100f)
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(u: String?) {}
-            override fun onError(u: String?) { h.post { stopSelf() } }
-            override fun onDone(u: String?) { h.post { if (u == "announcement") stopSelf() } }
+            override fun onError(u: String?) { h.post { if (tts === source) stopSelf() } }
+            override fun onDone(u: String?) { h.post { if (tts === source && u == "announcement") stopSelf() } }
         })
         val message = if (test)
             "Pickup announcement is working. Use the notification buttons to manage calls."

@@ -1,5 +1,7 @@
 package com.pickup.app
 
+import java.util.Locale
+
 import android.app.*
 import android.content.*
 import android.media.AudioDeviceInfo
@@ -14,21 +16,16 @@ import android.telephony.SubscriptionManager
 object Actions {
     /** "in 30 minutes", "in 2 hours", "half an hour", "an hour" (also Hindi units) -> minutes */
     fun parseMinutes(t: String): Int? {
-        val l = t.lowercase()
-        val m = Regex("(\\d+)\\s*(minute|min|hour|hr|मिनट|घंटे|घंटा|ghante|ghanta|నిమిష\\S*|గంట\\S*|ನಿಮಿಷ\\S*|ಗಂಟೆ\\S*|நிமிட\\S*|மணி\\S*)").find(l)
-        if (m != null) {
-            val n = m.groupValues[1].toIntOrNull()
-            val u = m.groupValues[2]
-            val hours = u.startsWith("h") || u.startsWith("घंट") || u.startsWith("ghant") || u.startsWith("గంట") || u.startsWith("ಗಂಟೆ") || u.startsWith("மணி")
-            if (n != null && n > 0) return if (hours) n.coerceAtMost(24) * 60 else n.coerceAtMost(1440)
-        }
-        return when {
-            "half an hour" in l || "half hour" in l -> 30
-            Regex("\\b(an|one) hour\\b").containsMatchIn(l) -> 60
-            else -> null
-        }
+        val l = t.lowercase(Locale.ROOT)
+        if ("half an hour" in l || "half hour" in l) return 30
+        if (Regex("\\b(an|one) hour\\b").containsMatchIn(l)) return 60
+        val hour = Regex("(\\d+(?:\\.\\d+)?)\\s*(hours?|hrs?|घंटे|घंटा|ghante|ghanta|గంట\\S*|ಗಂಟೆ\\S*|மணி\\S*)").find(l)
+        val minute = Regex("(\\d+)\\s*(minutes?|mins?|నిమిష\\S*|ನಿಮಿಷ\\S*|நிமிட\\S*|मिनट)").find(l)
+        val h = hour?.groupValues?.get(1)?.toDoubleOrNull()
+        val m = minute?.groupValues?.get(1)?.toIntOrNull()
+        val total = ((h ?: 0.0) * 60.0 + (m ?: 0)).toInt()
+        return total.takeIf { it in 1..1440 }
     }
-
     fun human(m: Int): String =
         if (m >= 60 && m % 60 == 0) "${m / 60} hour${if (m >= 120) "s" else ""}"
         else "$m minute${if (m == 1) "" else "s"}"
