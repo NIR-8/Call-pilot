@@ -58,10 +58,10 @@ class MissedCallReceiver : BroadcastReceiver() {
             try {
                 // OEM call-log providers can publish the completed call a little after IDLE.
                 var callType: Int? = null
-                repeat(4) { attempt ->
+                for (attempt in 0 until 4) {
                     Thread.sleep(if (attempt == 0) 1800L else 700L)
                     callType = findCallType(context, number, since)
-                    if (callType != null) return@repeat
+                    if (callType != null) break
                 }
 
                 if (callType == null) {
