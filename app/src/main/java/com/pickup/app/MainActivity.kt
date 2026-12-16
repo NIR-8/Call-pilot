@@ -829,7 +829,7 @@ class MainActivity : Activity() {
 
     private var pendingPeopleIsVip = true
 
-    private fun managePeople(isVip: Boolean) {
+    private fun managePeople(isVip: Boolean, skipContactPermissionRequest: Boolean = false) {
         data class Person(val number: String, val name: String) { val key: String get() = Store.key(number) }
         val title = if (isVip) "VIP callers" else "Coworkers"
         val saved = if (isVip) Store.vips(this) else Store.coworkers(this)
@@ -849,7 +849,7 @@ class MainActivity : Activity() {
                     }
                 }
             } catch (_: Exception) { Toast.makeText(this, "Could not read contacts. Check Contacts permission.", Toast.LENGTH_LONG).show() }
-        } else {
+        } else if (!skipContactPermissionRequest) {
             pendingPeopleIsVip = isVip
             requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 79)
             return
@@ -987,7 +987,7 @@ class MainActivity : Activity() {
                 managePeople(pendingPeopleIsVip)
             } else {
                 Toast.makeText(this, "Contacts permission is needed to browse your address book. Saved entries remain available.", Toast.LENGTH_LONG).show()
-                managePeople(pendingPeopleIsVip)
+                managePeople(pendingPeopleIsVip, skipContactPermissionRequest = true)
             }
         }
     }
