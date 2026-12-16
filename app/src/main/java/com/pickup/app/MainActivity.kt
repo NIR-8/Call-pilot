@@ -874,7 +874,7 @@ class MainActivity : Activity() {
                     when (filter) { 1 -> p.key in selected; 2 -> p.key !in selected; else -> true }
             })
             count.text = "${selected.size} selected  •  ${visible.size} shown  •  ${all.size} contacts"
-            list.adapter?.notifyDataSetChanged()
+            (list.adapter as? android.widget.BaseAdapter)?.notifyDataSetChanged()
         }
         val adapter = object : android.widget.BaseAdapter() {
             override fun getCount() = visible.size
@@ -913,7 +913,7 @@ class MainActivity : Activity() {
         fun addBulk(label: String, action: () -> Unit) {
             bulk.addView(Button(this).apply {
                 text = label; isAllCaps = false; textSize = 11f; minHeight = dp(38); setPadding(dp(5), 0, dp(5), 0)
-                setOnClickListener(action)
+                setOnClickListener { action() }
             }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
         }
         addChip("All", 0); addChip("Selected", 1); addChip("Not selected", 2)
