@@ -839,7 +839,7 @@ class MainActivity : Activity() {
             try {
                 contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                     arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
-                    null, null, "\${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} COLLATE NOCASE ASC")?.use { cur ->
+                    null, null, "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} COLLATE NOCASE ASC")?.use { cur ->
                     val ni = cur.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
                     val pi = cur.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
                     while (cur.moveToNext()) {
@@ -870,8 +870,8 @@ class MainActivity : Activity() {
                 (q.isBlank() || p.name.lowercase(Locale.ROOT).contains(q) || p.number.lowercase(Locale.ROOT).contains(q)) &&
                     when (filter) { 1 -> p.key in selected; 2 -> p.key !in selected; else -> true }
             })
-            count.text = "\${selected.size} selected • \${visible.size} shown"
-            list.adapter?.notifyDataSetChanged()
+            count.text = "${selected.size} selected • ${visible.size} shown"
+            adapter.notifyDataSetChanged()
         }
         val adapter = object : android.widget.BaseAdapter() {
             override fun getCount() = visible.size
@@ -894,7 +894,7 @@ class MainActivity : Activity() {
                 check.setOnCheckedChangeListener(null); check.isChecked = p.key in selected
                 check.setOnCheckedChangeListener { _, on ->
                     if (on) selected.add(p.key) else selected.remove(p.key)
-                    count.text = "\${selected.size} selected • \${visible.size} shown"
+                    count.text = "${selected.size} selected • ${visible.size} shown"
                 }
                 row.setOnClickListener { check.isChecked = !check.isChecked }
                 return row
@@ -928,7 +928,7 @@ class MainActivity : Activity() {
                     saved.forEach { Store.removeCoworker(this, Store.key(it.first)) }
                     chosen.forEach { Store.addCoworker(this, it.number, it.name) }
                 }
-                Toast.makeText(this, "\${chosen.size} saved in \${if (isVip) "VIPs" else "Coworkers"}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "${chosen.size} saved in ${if (isVip) "VIPs" else "Coworkers"}", Toast.LENGTH_SHORT).show()
                 dialog.dismiss()
             }
         }
