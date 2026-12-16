@@ -17,7 +17,7 @@ import java.io.File
 import java.util.Locale
 
 /** Announces the caller. Call decisions are made with notification buttons; this service never opens the microphone. */
-class AssistantService : Service(), TextToSpeech.OnInitListener {
+class AssistantService : Service() {
     private var tts: TextToSpeech? = null
     private var mp: MediaPlayer? = null
     private val h = Handler(Looper.getMainLooper())
@@ -78,15 +78,20 @@ class AssistantService : Service(), TextToSpeech.OnInitListener {
         }
         startAt = android.os.SystemClock.elapsedRealtime()
         if (!demo) watchCall()
-        tts = TextToSpeech(this, this)
+        lateinit var createdTts: TextToSpeech
+        createdTts = TextToSpeech(this) { status ->
+            if (tts === createdTts) onTtsInit(status, createdTts)
+        }
+        tts = createdTts
         h.postDelayed({ stopSelfResult(id) }, 60_000)
         return START_NOT_STICKY
     }
 
-    override fun onInit(status: Int) {
-        if (status != TextToSpeech.SUCCESS || destroyed) { stopSelf(); return }
+    private fun onTtsInit(status: Int, source: TextToSpeech) {
+        if (tts !== source || destroyed) return
+        if (status != TextToSpeech.SUCCESS) { stopSelf(); return }
         val sp = Store.sp(this)
-        tts?.setAudioAttributes(AudioAttributes.Builder()
+        source.setAudioAttributes(AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
         val lang = sp.getString("lang", "") ?: ""
@@ -107,8 +112,8 @@ class AssistantService : Service(), TextToSpeech.OnInitListener {
         tts?.setPitch(sp.getInt("pitch", 100) / 100f)
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(u: String?) {}
-            override fun onError(u: String?) { h.post { stopSelf() } }
-            override fun onDone(u: String?) { h.post { if (u == "announcement") stopSelf() } }
+            override fun onError(u: String?) { h.post { if (tts === source) stopSelf() } }
+            override fun onDone(u: String?) { h.post { if (tts === source && u == "announcement") stopSelf() } }
         })
         val message = if (test)
             "Pickup announcement is working. Use the notification buttons to manage calls."
