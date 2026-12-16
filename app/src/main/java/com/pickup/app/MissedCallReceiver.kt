@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.media.AudioManager
+import android.os.Bundle
 import android.provider.CallLog
 import android.telephony.TelephonyManager
 
@@ -72,6 +73,10 @@ class MissedCallReceiver : BroadcastReceiver() {
                     Store.log(context, "Call completed but was not missed; no auto-reply sent")
                     return@Thread
                 }
+                if (Store.wasScreened(context, number, since)) {
+                    Store.log(context, "Missed-call auto-reply skipped: CallPilot already handled this call")
+                    return@Thread
+                }
 
                 val silent = ringer == AudioManager.RINGER_MODE_SILENT ||
                     ringer == AudioManager.RINGER_MODE_VIBRATE
@@ -104,13 +109,14 @@ class MissedCallReceiver : BroadcastReceiver() {
 
     private fun findCallType(c: Context, number: String, since: Long): Int? {
         val projection = arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.TYPE, CallLog.Calls.DATE)
-        val cursor: Cursor = c.contentResolver.query(
-            CallLog.Calls.CONTENT_URI,
-            projection,
-            "${CallLog.Calls.DATE} >= ?",
-            arrayOf((since - 10_000L).toString()),
-            "${CallLog.Calls.DATE} DESC"
-        ) ?: return null
+        val args = Bundle().apply {
+            putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION, "${CallLog.Calls.DATE} >= ?")
+            putStringArray(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf((since - 10_000L).toString()))
+            putStringArray(android.content.ContentResolver.QUERY_ARG_SORT_COLUMNS, arrayOf(CallLog.Calls.DATE))
+            putInt(android.content.ContentResolver.QUERY_ARG_SORT_DIRECTION, android.content.ContentResolver.QUERY_SORT_DIRECTION_DESCENDING)
+            putInt(android.content.ContentResolver.QUERY_ARG_LIMIT, 12)
+        }
+        val cursor: Cursor = c.contentResolver.query(CallLog.Calls.CONTENT_URI, projection, args, null) ?: return null
         cursor.use {
             var checked = 0
             while (it.moveToNext() && checked++ < 12) {
