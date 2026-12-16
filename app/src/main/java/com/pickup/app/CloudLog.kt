@@ -1,5 +1,7 @@
 package com.pickup.app
 
+import java.util.concurrent.Executors
+
 import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
@@ -31,6 +33,7 @@ object CloudLog {
     private const val EMAIL = "phone@calls.nir8.invalid"
     private const val ITER = 600_000
     private val lock = Any()
+    private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "PickupCloudLog").apply { isDaemon = true } }
     @Volatile private var token = ""
     @Volatile private var tokenExp = 0L
     private val pollLock = Any()
@@ -282,7 +285,7 @@ object CloudLog {
     fun sendQueued(c: Context) {
         if (!Store.flag(c, "cloud_log", false)) return
         val app = c.applicationContext
-        Thread { try { if (Net.usable(app)) flush(app) } catch (e: Exception) { } }.start()
+        io.execute { try { if (Net.usable(app)) flush(app) } catch (e: Exception) { } }
     }
 
     /** Called from Store.log for every event. Runs in the background; failed sends are kept and retried later. */
@@ -290,7 +293,7 @@ object CloudLog {
         if (!Store.flag(c, "cloud_log", false)) return
         if (skip.any { line.startsWith(it) }) return
         val app = c.applicationContext
-        Thread { try { enqueue(app, line); if (Net.usable(app)) flush(app) } catch (e: Exception) { } }.start()
+        io.execute { try { enqueue(app, line); if (Net.usable(app)) flush(app) } catch (e: Exception) { } }
     }
 
     private fun encrypt(c: Context, line: String): Triple<String, String, String>? =
