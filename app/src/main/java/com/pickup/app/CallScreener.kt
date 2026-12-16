@@ -53,6 +53,19 @@ class CallScreener : CallScreeningService() {
             respond(details, allow); return
         }
         val number = details.handle?.schemeSpecificPart ?: "Unknown"
+        // Some Android/OEM PHONE_STATE broadcasts omit EXTRA_INCOMING_NUMBER.
+        // Seed the missed-call detector from the screening callback as a fallback.
+        if (number.isNotBlank() && number != "Unknown") {
+            val pendingPrefs = Store.sp(this)
+            val pendingNumber = pendingPrefs.getString("miss_pending_number", "").orEmpty()
+            if (pendingNumber.isBlank() || Store.key(pendingNumber) != Store.key(number)) {
+                pendingPrefs.edit()
+                    .putString("miss_pending_number", number)
+                    .putLong("miss_pending_since", System.currentTimeMillis())
+                    .putInt("miss_pending_ringer", getSystemService(android.media.AudioManager::class.java).ringerMode)
+                    .apply()
+            }
+        }
         Store.log(this, "Incoming call from ${Notifier.name(this, number)}")
         val k = Store.key(number)
         val seen = Store.seenRecently(this, k, 180_000L)
