@@ -136,7 +136,7 @@ class CallScreener : CallScreeningService() {
         }
 
         // Never silence a caller unless Android will display the action notification.
-        if (!getSystemService(NotificationManager::class.java).areNotificationsEnabled()) {
+        if (!Notifier.canShow(this)) {
             Store.log(this, "  ! Notifications are disabled; allowing normal ringing")
             respond(details, allow); return
         }
