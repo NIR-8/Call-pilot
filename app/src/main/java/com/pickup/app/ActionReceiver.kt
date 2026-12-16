@@ -13,13 +13,14 @@ class ActionReceiver : BroadcastReceiver() {
             Store.log(c, if (resultCode == android.app.Activity.RESULT_OK) "SMS sent to $number" else "SMS FAILED (code $resultCode) to $number")
             return
         }
-        c.stopService(Intent(c, AssistantService::class.java))
         if (i.action == "REMIND") {
+            Notifier.channel(c)
             val n = NotificationCompat.Builder(c, Notifier.CH).setSmallIcon(android.R.drawable.sym_action_call)
                 .setContentTitle("Call back ${Notifier.name(c, number)}").setAutoCancel(true).build()
             c.getSystemService(NotificationManager::class.java).notify(number.hashCode(), n)
             return
         }
+        c.stopService(Intent(c, AssistantService::class.java))
         val text = RemoteInput.getResultsFromIntent(i)?.getCharSequence("text")?.toString()
         Actions.run(c, i.action ?: return, number, text)
     }
