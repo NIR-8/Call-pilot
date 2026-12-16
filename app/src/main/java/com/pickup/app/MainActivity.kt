@@ -871,7 +871,7 @@ class MainActivity : Activity() {
                     when (filter) { 1 -> p.key in selected; 2 -> p.key !in selected; else -> true }
             })
             count.text = "${selected.size} selected • ${visible.size} shown"
-            adapter.notifyDataSetChanged()
+            list.invalidateViews()
         }
         val adapter = object : android.widget.BaseAdapter() {
             override fun getCount() = visible.size
