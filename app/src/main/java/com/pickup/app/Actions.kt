@@ -90,7 +90,7 @@ object Actions {
     /** Sends from the SIM that received the call (dual SIM) when known, otherwise the default SIM. Logs the result. */
     @Suppress("DEPRECATION")
     fun sms(c: Context, to: String, text: String, force: Boolean = false): Boolean {
-        try {
+        return try {
             if (to.none { it.isDigit() }) { Store.log(c, "Not texting: caller has no number"); return false }
             if (!force && Store.flag(c, "notextunknown", false) && Notifier.hasContactAccess(c) && Notifier.lookup(c, to) == null) { Store.log(c, "Not texting $to (not a saved contact)"); return false }
             val sp = Store.sp(c)
