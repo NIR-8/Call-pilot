@@ -48,11 +48,21 @@ class CallScreener : CallScreeningService() {
     private fun screen(details: Call.Details) {
         val allow = CallResponse.Builder().build()
         if (details.callDirection != Call.Details.DIRECTION_INCOMING) { respond(details, allow); return }
+        val number = details.handle?.schemeSpecificPart ?: "Unknown"
+        // Keep a reliable fallback number: some Android/OEM PHONE_STATE broadcasts omit
+        // EXTRA_INCOMING_NUMBER even when the app has phone-state permission.
+        if (number.any { it.isDigit() }) {
+            val audio = getSystemService(android.media.AudioManager::class.java)
+            Store.sp(this).edit()
+                .putString("miss_pending_number", number)
+                .putLong("miss_pending_since", System.currentTimeMillis())
+                .putInt("miss_pending_ringer", audio.ringerMode)
+                .apply()
+        }
         if (!Store.flag(this, "enabled", true)) {
             Store.log(this, "Incoming call ignored: Pickup is switched OFF")
             respond(details, allow); return
         }
-        val number = details.handle?.schemeSpecificPart ?: "Unknown"
         Store.log(this, "Incoming call from ${Notifier.name(this, number)}")
         val k = Store.key(number)
         val seen = Store.seenRecently(this, k, 180_000L)
