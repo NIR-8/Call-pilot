@@ -61,7 +61,13 @@ class LiveService : Service() {
                 .setContentTitle("Pickup is connected").setContentText("Ready for commands from your website")
                 .setOngoing(true).setPriority(NotificationCompat.PRIORITY_MIN).build()
             if (Build.VERSION.SDK_INT >= 34) startForeground(8, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(8, n)
-        } catch (e: Exception) { stopSelf(); return START_NOT_STICKY }
+        } catch (e: Exception) {
+            Store.log(this, "Remote link foreground start failed: ${e.javaClass.simpleName}")
+            running = false
+            worker?.interrupt()
+            stopSelf(id)
+            return START_NOT_STICKY
+        }
         if (!running) {
             running = true
             worker = Thread { loop() }.also { it.isDaemon = true; it.start() }
