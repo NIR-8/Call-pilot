@@ -77,6 +77,7 @@ class CallScreener : CallScreeningService() {
             if (Store.flag(this, "viptext", true)) {
                 val vSch = Store.activeSchedule(this)
                 if (vSch != null && vSch != 1 && Store.shouldTextVip(this, k)) {
+                    Store.markScreened(this, number)
                     Actions.sms(this, number, Store.text(this, "s${vSch}_msg", Strings.working(this)), true)
                     Store.log(this, "  -> VIP also texted: I'm at work")
                 }
@@ -93,6 +94,7 @@ class CallScreener : CallScreeningService() {
         if (phoneState == TelephonyManager.CALL_STATE_OFFHOOK && Store.flag(this, "reply_busyline", true)) {
             val msg = if (Store.isCoworker(this, number)) Store.coworkerReply(this, "busy")
                 else Store.text(this, "busyline_msg", "I'm already on another call. I'll call you back as soon as I'm free.")
+            Store.markScreened(this, number)
             Actions.sms(this, number, msg)
             Store.addHandled(this, number, "Busy line: reply sent")
             Store.log(this, "  -> already on another call: busy-line reply sent")
