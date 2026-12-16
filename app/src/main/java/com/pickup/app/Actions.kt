@@ -89,10 +89,10 @@ object Actions {
 
     /** Sends from the SIM that received the call (dual SIM) when known, otherwise the default SIM. Logs the result. */
     @Suppress("DEPRECATION")
-    fun sms(c: Context, to: String, text: String, force: Boolean = false) {
+    fun sms(c: Context, to: String, text: String, force: Boolean = false): Boolean {
         try {
-            if (to.none { it.isDigit() }) { Store.log(c, "Not texting: caller has no number"); return }
-            if (!force && Store.flag(c, "notextunknown", false) && Notifier.hasContactAccess(c) && Notifier.lookup(c, to) == null) { Store.log(c, "Not texting $to (not a saved contact)"); return }
+            if (to.none { it.isDigit() }) { Store.log(c, "Not texting: caller has no number"); return false }
+            if (!force && Store.flag(c, "notextunknown", false) && Notifier.hasContactAccess(c) && Notifier.lookup(c, to) == null) { Store.log(c, "Not texting $to (not a saved contact)"); return false }
             val sp = Store.sp(c)
             val mode = sp.getInt("sms_sim", if (Store.flag(c, "simreply2", false)) 1 else 0)
             val sm = c.getSystemService(SubscriptionManager::class.java)
@@ -117,8 +117,10 @@ object Actions {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             }
             m.sendMultipartTextMessage(to, null, parts, sent, null)
+            true
         } catch (e: Exception) {
             Store.log(c, "SMS error to $to: ${e.javaClass.simpleName}")
+            false
         }
     }
 
