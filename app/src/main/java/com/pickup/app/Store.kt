@@ -137,6 +137,24 @@ object Store {
         return hit
     }
 
+    /** Mark a call already handled by CallScreeningService so the call-log fallback cannot send a second SMS. */
+    fun markScreened(c: Context, number: String) {
+        val k = key(number)
+        if (k.isNotEmpty()) sp(c).edit().putString("miss_screened_key", k)
+            .putLong("miss_screened_at", System.currentTimeMillis()).apply()
+    }
+
+    fun wasScreened(c: Context, number: String, since: Long): Boolean {
+        val p = sp(c)
+        val at = p.getLong("miss_screened_at", 0L)
+        val k = key(number)
+        val now = System.currentTimeMillis()
+        val match = k.isNotEmpty() && p.getString("miss_screened_key", "") == k &&
+            at >= since - 15_000L && at <= now + 5_000L && now - at <= 3 * 60_000L
+        if (match) p.edit().remove("miss_screened_key").remove("miss_screened_at").apply()
+        return match
+    }
+
     /** Remember which SIM received the latest call so the SMS reply can go out from the same SIM. */
     fun rememberSub(c: Context, k: String, id: Int) {
         if (k.isNotEmpty()) sp(c).edit().putString("sub", "$k:$id").apply()
