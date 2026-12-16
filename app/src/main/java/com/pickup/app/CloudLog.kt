@@ -344,7 +344,8 @@ object CloudLog {
                 if (code == 200) { q.removeAt(0); continue }
                 allOk = false
                 if (code == 401) synchronized(lock) { token = ""; tokenExp = 0L }
-                if (code in 400..499 && code != 401 && code != 429) q.removeAt(0) else break   // rejected for good: drop; otherwise retry later
+                // Keep rejected entries: permissions/rules may be corrected and logs must not be lost.
+                break
             }
             Store.sp(c).edit().putString("cl_queue", q.joinToString("\n")).apply()
             if(allOk) setVaultState(c,"synced") else setVaultState(c,"error")
