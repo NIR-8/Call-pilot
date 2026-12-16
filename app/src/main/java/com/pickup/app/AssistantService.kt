@@ -55,7 +55,9 @@ class AssistantService : Service(), TextToSpeech.OnInitListener {
                 startForeground(7, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
             else startForeground(7, n)
         } catch (e: Exception) {
-            Store.log(this, "Announcement foreground mode unavailable: ${e.javaClass.simpleName}")
+            Store.log(this, "Announcement foreground start failed: ${e.javaClass.simpleName}")
+            stopSelf(startId)
+            return START_NOT_STICKY
         }
         startAt = android.os.SystemClock.elapsedRealtime()
         if (!demo) watchCall()
