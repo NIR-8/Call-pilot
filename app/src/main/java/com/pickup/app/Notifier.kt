@@ -45,6 +45,13 @@ object Notifier {
             c.getSystemService(NotificationManager::class.java).notify(4343, n)
         } catch (e: Exception) { }
     }
+    fun canShow(c: Context): Boolean = try {
+        channel(c)
+        val nm = c.getSystemService(NotificationManager::class.java)
+        nm.areNotificationsEnabled() &&
+            (Build.VERSION.SDK_INT < 26 || nm.getNotificationChannel(CH)?.importance != NotificationManager.IMPORTANCE_NONE)
+    } catch (_: Exception) { false }
+
     fun ask(c: Context, number: String) {
         val nm = c.getSystemService(NotificationManager::class.java)
         channel(c)
