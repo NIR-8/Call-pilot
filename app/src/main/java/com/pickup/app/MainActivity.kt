@@ -986,8 +986,7 @@ class MainActivity : Activity() {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 managePeople(pendingPeopleIsVip)
             } else {
-                Toast.makeText(this, "Contacts permission is needed to browse your address book. Saved entries remain available.", Toast.LENGTH_LONG).show()
-                managePeople(pendingPeopleIsVip)
+                Toast.makeText(this, "Contacts permission denied. Enable it in Android Settings to browse your address book.", Toast.LENGTH_LONG).show()
             }
         }
     }
