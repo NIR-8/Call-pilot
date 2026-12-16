@@ -10,6 +10,7 @@ import android.os.Looper
 import android.telecom.TelecomManager
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
+import java.util.Locale
 
 object Actions {
     /** "in 30 minutes", "in 2 hours", "half an hour", "an hour" (also Hindi units) -> minutes */
