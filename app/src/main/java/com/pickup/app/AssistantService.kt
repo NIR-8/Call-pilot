@@ -73,7 +73,7 @@ class AssistantService : Service() {
             else startForeground(7, n)
         } catch (e: Exception) {
             Store.log(this, "Announcement foreground start failed: ${e.javaClass.simpleName}")
-            stopSelf(startId)
+            stopSelf(id)
             return START_NOT_STICKY
         }
         startAt = android.os.SystemClock.elapsedRealtime()
