@@ -761,7 +761,6 @@ class MainActivity : Activity() {
         // ---------- activity ----------
         val upd = card("App update")
         upd.addView(tv("Installed: v" + Updater.installedName(this), 13f, cText), lp(t = 8))
-        upd.addView(tv("Release date: 16 Dec 2026", 12f, cMuted), lp(t = 4))
         upd.addView(btn("Check for updates") { Updater.checkNow(this) }, lp(t = 8))
 
 
@@ -851,7 +850,9 @@ class MainActivity : Activity() {
                 }
             } catch (_: Exception) { Toast.makeText(this, "Could not read contacts. Check Contacts permission.", Toast.LENGTH_LONG).show() }
         } else {
-            Toast.makeText(this, "Allow Contacts permission to browse and select contacts.", Toast.LENGTH_LONG).show()
+            pendingPeopleIsVip = isVip
+            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 79)
+            return
         }
         val all = people.values.sortedBy { it.name.lowercase(Locale.ROOT) }
         val selected = saved.map { Store.key(it.first) }.filter { it.isNotBlank() }.toMutableSet()
@@ -981,6 +982,14 @@ class MainActivity : Activity() {
             else startActivity(Intent(Intent.ACTION_DIAL, uri))
         }
         if (requestCode == 1) refreshStatus()
+        if (requestCode == 79) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                managePeople(pendingPeopleIsVip)
+            } else {
+                Toast.makeText(this, "Contacts permission is needed to browse your address book. Saved entries remain available.", Toast.LENGTH_LONG).show()
+                managePeople(pendingPeopleIsVip)
+            }
+        }
     }
     /** Lets you tick which apps get announced. */
     private fun pickApps(done: () -> Unit) {
