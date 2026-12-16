@@ -77,9 +77,9 @@ class CallScreener : CallScreeningService() {
             if (Store.flag(this, "viptext", true)) {
                 val vSch = Store.activeSchedule(this)
                 if (vSch != null && vSch != 1 && Store.shouldTextVip(this, k)) {
-                    Store.markScreened(this, number)
-                    Actions.sms(this, number, Store.text(this, "s${vSch}_msg", Strings.working(this)), true)
-                    Store.log(this, "  -> VIP also texted: I'm at work")
+                    val queued = Actions.sms(this, number, Store.text(this, "s${vSch}_msg", Strings.working(this)), true)
+                    if (queued) Store.markScreened(this, number)
+                    Store.log(this, if (queued) "  -> VIP courtesy SMS queued" else "  ! VIP courtesy SMS could not be queued")
                 }
             }
             respond(details, allow); return
@@ -94,10 +94,10 @@ class CallScreener : CallScreeningService() {
         if (phoneState == TelephonyManager.CALL_STATE_OFFHOOK && Store.flag(this, "reply_busyline", true)) {
             val msg = if (Store.isCoworker(this, number)) Store.coworkerReply(this, "busy")
                 else Store.text(this, "busyline_msg", "I'm already on another call. I'll call you back as soon as I'm free.")
-            Store.markScreened(this, number)
-            Actions.sms(this, number, msg)
-            Store.addHandled(this, number, "Busy line: reply sent")
-            Store.log(this, "  -> already on another call: busy-line reply sent")
+            val queued = Actions.sms(this, number, msg)
+            if (queued) Store.markScreened(this, number)
+            Store.addHandled(this, number, if (queued) "Busy line: reply queued" else "Busy line: SMS failed")
+            Store.log(this, if (queued) "  -> already on another call: busy-line reply queued" else "  ! busy-line SMS could not be queued")
             respond(details, allow)
             return
         }
@@ -105,26 +105,34 @@ class CallScreener : CallScreeningService() {
         if (Store.busyUntil(this) > System.currentTimeMillis()) {
             val vm = Store.sp(this).getInt("busy_voice_mins", 0)
             Store.noteBusyCaller(this, number)
-            if (Store.shouldTextBusy(this, k)) {
+            val shouldText = Store.shouldTextBusy(this, k)
+            val queued = if (shouldText) {
                 val custom = Store.sp(this).getString("busy_custom", "") ?: ""
                 val reply = if (Store.isCoworker(this, number)) Store.coworkerReply(this, "busy")
                     else if (custom.isNotBlank()) custom else if (vm > 0) Strings.callAfter(this, Store.busyLeftMinutes(this)) else Store.text(this, "busy_msg", Strings.working(this))
                 Actions.sms(this, number, reply)
-            }
-            Store.markScreened(this, number)
-            Store.addHandled(this, number, "Busy mode: texted")
-            Store.log(this, if (ringOut()) "  -> busy mode: texted, rang out silently" else "  -> busy mode: declined and texted")
+            } else false
+            if (!shouldText || queued) Store.markScreened(this, number)
+            Store.addHandled(this, number, when {
+                queued -> "Busy mode: reply queued"
+                shouldText -> "Busy mode: SMS failed"
+                else -> "Busy mode: reply cooldown"
+            })
+            Store.log(this, if (ringOut()) {
+                if (queued) "  -> busy mode: reply queued, rang out silently" else "  -> busy mode: rang out silently"
+            } else {
+                if (queued) "  -> busy mode: reply queued and declined" else "  -> busy mode: declined"
+            })
             respond(details, declineResponse())
             return
         }
         val sch = Store.activeSchedule(this)
         if (sch != null) {
-            if (Store.flag(this, "s${sch}_text", true)) {
-                Actions.sms(this, number, Store.text(this, "s${sch}_msg", if (sch == 1) Strings.sleeping(this) else Strings.working(this)))
-            }
+            val shouldText = Store.flag(this, "s${sch}_text", true)
+            val queued = if (shouldText) Actions.sms(this, number, Store.text(this, "s${sch}_msg", if (sch == 1) Strings.sleeping(this) else Strings.working(this))) else false
             val sn = Store.sp(this).getString("s${sch}_name", "")?.takeIf { it.isNotBlank() } ?: "schedule $sch"
-            Store.markScreened(this, number)
-            Store.addHandled(this, number, "Auto: $sn")
+            if (!shouldText || queued) Store.markScreened(this, number)
+            Store.addHandled(this, number, "Auto: $sn" + if (shouldText && !queued) " (SMS failed)" else "")
             Store.log(this, "  -> auto-handled by $sn" + if (ringOut()) " (rang out silently)" else "")
             respond(details, declineResponse())
             return
