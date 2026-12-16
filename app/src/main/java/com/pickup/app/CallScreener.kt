@@ -109,6 +109,7 @@ class CallScreener : CallScreeningService() {
                     else if (custom.isNotBlank()) custom else if (vm > 0) Strings.callAfter(this, Store.busyLeftMinutes(this)) else Store.text(this, "busy_msg", Strings.working(this))
                 Actions.sms(this, number, reply)
             }
+            Store.markScreened(this, number)
             Store.addHandled(this, number, "Busy mode: texted")
             Store.log(this, if (ringOut()) "  -> busy mode: texted, rang out silently" else "  -> busy mode: declined and texted")
             respond(details, declineResponse())
@@ -120,12 +121,14 @@ class CallScreener : CallScreeningService() {
                 Actions.sms(this, number, Store.text(this, "s${sch}_msg", if (sch == 1) Strings.sleeping(this) else Strings.working(this)))
             }
             val sn = Store.sp(this).getString("s${sch}_name", "")?.takeIf { it.isNotBlank() } ?: "schedule $sch"
+            Store.markScreened(this, number)
             Store.addHandled(this, number, "Auto: $sn")
             Store.log(this, "  -> auto-handled by $sn" + if (ringOut()) " (rang out silently)" else "")
             respond(details, declineResponse())
             return
         }
         if (Store.flag(this, "blockunknown", false) && Notifier.hasContactAccess(this) && Notifier.lookup(this, number) == null) {
+            Store.markScreened(this, number)
             Store.addHandled(this, number, "Not in contacts")
             Store.log(this, "  -> auto-declined (not in contacts)" + if (ringOut()) " (rang out silently)" else "")
             respond(details, declineResponse(true))
