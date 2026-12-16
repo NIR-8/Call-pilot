@@ -830,22 +830,109 @@ class MainActivity : Activity() {
     private var pendingPeopleIsVip = true
 
     private fun managePeople(isVip: Boolean) {
-        val entries = if (isVip) Store.vips(this) else Store.coworkers(this)
+        data class Person(val number: String, val name: String) { val key: String get() = Store.key(number) }
         val title = if (isVip) "VIP callers" else "Coworkers"
-        val labels = entries.map { (number, name) -> "$name  •  $number" }.toTypedArray()
-        val builder = android.app.AlertDialog.Builder(this).setTitle(title)
-        if (labels.isEmpty()) builder.setMessage("No one added yet.")
-        else builder.setItems(labels) { _, which ->
-            val key = entries[which].first
-            if (isVip) Store.removeVip(this, key) else Store.removeCoworker(this, key)
-            managePeople(isVip)
+        val saved = if (isVip) Store.vips(this) else Store.coworkers(this)
+        val people = linkedMapOf<String, Person>()
+        saved.forEach { (number, name) -> val p = Person(number, name); if (p.key.isNotBlank()) people[p.key] = p }
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+            try {
+                contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                    arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
+                    null, null, "\${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} COLLATE NOCASE ASC")?.use { cur ->
+                    val ni = cur.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                    val pi = cur.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                    while (cur.moveToNext()) {
+                        val number = cur.getString(pi).orEmpty().trim()
+                        val p = Person(number, cur.getString(ni).orEmpty().ifBlank { "Contact" })
+                        if (p.key.isNotBlank() && !people.containsKey(p.key)) people[p.key] = p
+                    }
+                }
+            } catch (_: Exception) { Toast.makeText(this, "Could not read contacts. Check Contacts permission.", Toast.LENGTH_LONG).show() }
         }
-        builder.setPositiveButton("Add from contacts") { _, _ ->
-            pendingPeopleIsVip = isVip
-            val pick = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
-            startActivityForResult(pick, 78)
+        val all = people.values.sortedBy { it.name.lowercase(Locale.ROOT) }
+        val selected = saved.map { Store.key(it.first) }.filter { it.isNotBlank() }.toMutableSet()
+        var filter = 0
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(10), dp(18), dp(8)) }
+        val search = EditText(this).apply {
+            hint = "Search contacts by name or number"; setSingleLine(true)
+            setPadding(dp(12), dp(8), dp(12), dp(8)); background = shape(Color.parseColor("#F8FAFA"), 10, 1)
         }
-        builder.setNegativeButton("Close", null).show()
+        panel.addView(search, lp(h = dp(48), b = 8))
+        val filters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val count = TextView(this).apply { textSize = 12f; setTextColor(cMuted) }
+        val list = ListView(this).apply { dividerHeight = dp(1) }
+        val visible = mutableListOf<Person>()
+        fun refreshRows() {
+            val q = search.text.toString().trim().lowercase(Locale.ROOT)
+            visible.clear()
+            visible.addAll(all.filter { p ->
+                (q.isBlank() || p.name.lowercase(Locale.ROOT).contains(q) || p.number.lowercase(Locale.ROOT).contains(q)) &&
+                    when (filter) { 1 -> p.key in selected; 2 -> p.key !in selected; else -> true }
+            })
+            count.text = "\${selected.size} selected • \${visible.size} shown"
+            list.adapter?.notifyDataSetChanged()
+        }
+        val adapter = object : android.widget.BaseAdapter() {
+            override fun getCount() = visible.size
+            override fun getItem(position: Int) = visible[position]
+            override fun getItemId(position: Int) = getItem(position).key.hashCode().toLong()
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val p = getItem(position)
+                val row = (convertView as? LinearLayout) ?: LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(7), dp(4), dp(7))
+                    addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        addView(TextView(this@MainActivity).apply { id = android.R.id.text1; textSize = 14f; setTextColor(cText) })
+                        addView(TextView(this@MainActivity).apply { id = android.R.id.text2; textSize = 12f; setTextColor(cMuted) })
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(CheckBox(this@MainActivity).apply { id = android.R.id.checkbox })
+                }
+                row.findViewById<TextView>(android.R.id.text1).text = p.name
+                row.findViewById<TextView>(android.R.id.text2).text = p.number
+                val check = row.findViewById<CheckBox>(android.R.id.checkbox)
+                check.setOnCheckedChangeListener(null); check.isChecked = p.key in selected
+                check.setOnCheckedChangeListener { _, on ->
+                    if (on) selected.add(p.key) else selected.remove(p.key)
+                    count.text = "\${selected.size} selected • \${visible.size} shown"
+                }
+                row.setOnClickListener { check.isChecked = !check.isChecked }
+                return row
+            }
+        }
+        list.adapter = adapter
+        fun addFilter(label: String, value: Int) {
+            filters.addView(Button(this).apply {
+                text = label; isAllCaps = false; textSize = 11f; minHeight = dp(38); setPadding(dp(8), 0, dp(8), 0)
+                setOnClickListener { filter = value; refreshRows() }
+            }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
+        }
+        addFilter("All", 0); addFilter("Selected", 1); addFilter("Not selected", 2)
+        panel.addView(filters, lp(b = 4)); panel.addView(count, lp(t = 2, b = 4))
+        panel.addView(list, LinearLayout.LayoutParams(-1, dp(390)))
+        search.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(s: Editable?) { refreshRows() }
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+        })
+        refreshRows()
+        val dialog = android.app.AlertDialog.Builder(this).setTitle("$title • select multiple")
+            .setView(panel).setPositiveButton("Save", null).setNegativeButton("Close", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val chosen = all.filter { it.key in selected }
+                if (isVip) {
+                    saved.forEach { Store.removeVip(this, Store.key(it.first)) }
+                    chosen.forEach { Store.addVip(this, it.number, it.name) }
+                } else {
+                    saved.forEach { Store.removeCoworker(this, Store.key(it.first)) }
+                    chosen.forEach { Store.addCoworker(this, it.number, it.name) }
+                }
+                Toast.makeText(this, "\${chosen.size} saved in \${if (isVip) "VIPs" else "Coworkers"}", Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
     }
 
     @Deprecated("Legacy contact picker result callback")
