@@ -48,20 +48,23 @@ class CallScreener : CallScreeningService() {
     private fun screen(details: Call.Details) {
         val allow = CallResponse.Builder().build()
         if (details.callDirection != Call.Details.DIRECTION_INCOMING) { respond(details, allow); return }
-        val number = details.handle?.schemeSpecificPart ?: "Unknown"
-        // Keep a reliable fallback number: some Android/OEM PHONE_STATE broadcasts omit
-        // EXTRA_INCOMING_NUMBER even when the app has phone-state permission.
-        if (number.any { it.isDigit() }) {
-            val audio = getSystemService(android.media.AudioManager::class.java)
-            Store.sp(this).edit()
-                .putString("miss_pending_number", number)
-                .putLong("miss_pending_since", System.currentTimeMillis())
-                .putInt("miss_pending_ringer", audio.ringerMode)
-                .apply()
-        }
         if (!Store.flag(this, "enabled", true)) {
             Store.log(this, "Incoming call ignored: Pickup is switched OFF")
             respond(details, allow); return
+        }
+        val number = details.handle?.schemeSpecificPart ?: "Unknown"
+        // Some Android/OEM PHONE_STATE broadcasts omit EXTRA_INCOMING_NUMBER.
+        // Seed the missed-call detector from the screening callback as a fallback.
+        if (number.isNotBlank() && number != "Unknown") {
+            val pendingPrefs = Store.sp(this)
+            val pendingNumber = pendingPrefs.getString("miss_pending_number", "").orEmpty()
+            if (pendingNumber.isBlank() || Store.key(pendingNumber) != Store.key(number)) {
+                pendingPrefs.edit()
+                    .putString("miss_pending_number", number)
+                    .putLong("miss_pending_since", System.currentTimeMillis())
+                    .putInt("miss_pending_ringer", getSystemService(android.media.AudioManager::class.java).ringerMode)
+                    .apply()
+            }
         }
         Store.log(this, "Incoming call from ${Notifier.name(this, number)}")
         val k = Store.key(number)
@@ -106,6 +109,7 @@ class CallScreener : CallScreeningService() {
                     else if (custom.isNotBlank()) custom else if (vm > 0) Strings.callAfter(this, Store.busyLeftMinutes(this)) else Store.text(this, "busy_msg", Strings.working(this))
                 Actions.sms(this, number, reply)
             }
+            Store.markScreened(this, number)
             Store.addHandled(this, number, "Busy mode: texted")
             Store.log(this, if (ringOut()) "  -> busy mode: texted, rang out silently" else "  -> busy mode: declined and texted")
             respond(details, declineResponse())
@@ -117,18 +121,25 @@ class CallScreener : CallScreeningService() {
                 Actions.sms(this, number, Store.text(this, "s${sch}_msg", if (sch == 1) Strings.sleeping(this) else Strings.working(this)))
             }
             val sn = Store.sp(this).getString("s${sch}_name", "")?.takeIf { it.isNotBlank() } ?: "schedule $sch"
+            Store.markScreened(this, number)
             Store.addHandled(this, number, "Auto: $sn")
             Store.log(this, "  -> auto-handled by $sn" + if (ringOut()) " (rang out silently)" else "")
             respond(details, declineResponse())
             return
         }
         if (Store.flag(this, "blockunknown", false) && Notifier.hasContactAccess(this) && Notifier.lookup(this, number) == null) {
+            Store.markScreened(this, number)
             Store.addHandled(this, number, "Not in contacts")
             Store.log(this, "  -> auto-declined (not in contacts)" + if (ringOut()) " (rang out silently)" else "")
             respond(details, declineResponse(true))
             return
         }
 
+        // Never silence a caller unless Android will display the action notification.
+        if (!Notifier.canShow(this)) {
+            Store.log(this, "  ! Notifications are disabled; allowing normal ringing")
+            respond(details, allow); return
+        }
         // Start the caller announcement FIRST. If Android refuses, ring normally instead of leaving the call silent.
         try {
             val svc = Intent(this, AssistantService::class.java).putExtra("number", number)
@@ -139,15 +150,16 @@ class CallScreener : CallScreeningService() {
             Store.log(this, "  ! Caller announcement could not start (${e.javaClass.simpleName}); ringing normally")
             respond(details, allow); return
         }
+        try {
+            // Post the actionable notification before silencing; a failure must not strand the caller.
+            Notifier.ask(this, number)
+        } catch (e: Exception) {
+            Store.log(this, "  ! Notification failed (${e.javaClass.simpleName}); allowing normal ringing")
+            stopService(Intent(this, AssistantService::class.java))
+            respond(details, allow)
+            return
+        }
         respond(details, CallResponse.Builder().setSilenceCall(true).build())
         Store.log(this, "  -> silenced, notification actions ready")
-        try {
-            Notifier.ask(this, number)
-            if (!getSystemService(NotificationManager::class.java).areNotificationsEnabled()) {
-                Store.log(this, "  ! Notifications are OFF for Pickup (allow them in app settings)")
-            }
-        } catch (e: Exception) {
-            Store.log(this, "  ! Notification failed: ${e.javaClass.simpleName}")
-        }
     }
 }
