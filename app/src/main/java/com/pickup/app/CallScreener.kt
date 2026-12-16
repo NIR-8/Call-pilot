@@ -135,6 +135,11 @@ class CallScreener : CallScreeningService() {
             return
         }
 
+        // Never silence a caller unless Android will display the action notification.
+        if (!getSystemService(NotificationManager::class.java).areNotificationsEnabled()) {
+            Store.log(this, "  ! Notifications are disabled; allowing normal ringing")
+            respond(details, allow); return
+        }
         // Start the caller announcement FIRST. If Android refuses, ring normally instead of leaving the call silent.
         try {
             val svc = Intent(this, AssistantService::class.java).putExtra("number", number)
@@ -145,15 +150,16 @@ class CallScreener : CallScreeningService() {
             Store.log(this, "  ! Caller announcement could not start (${e.javaClass.simpleName}); ringing normally")
             respond(details, allow); return
         }
+        try {
+            // Post the actionable notification before silencing; a failure must not strand the caller.
+            Notifier.ask(this, number)
+        } catch (e: Exception) {
+            Store.log(this, "  ! Notification failed (${e.javaClass.simpleName}); allowing normal ringing")
+            stopService(Intent(this, AssistantService::class.java))
+            respond(details, allow)
+            return
+        }
         respond(details, CallResponse.Builder().setSilenceCall(true).build())
         Store.log(this, "  -> silenced, notification actions ready")
-        try {
-            Notifier.ask(this, number)
-            if (!getSystemService(NotificationManager::class.java).areNotificationsEnabled()) {
-                Store.log(this, "  ! Notifications are OFF for Pickup (allow them in app settings)")
-            }
-        } catch (e: Exception) {
-            Store.log(this, "  ! Notification failed: ${e.javaClass.simpleName}")
-        }
     }
 }
