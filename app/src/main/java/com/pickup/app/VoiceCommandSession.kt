@@ -97,7 +97,7 @@ class VoiceCommandSession(
 
         // Explicit, short negative commands are safe. Longer negated phrases remain unclear.
         if (text in setOf("no", "no thanks", "decline", "reject", "hang up", "end the call",
-                "don't answer", "do not answer", "nahi", "nahin", "नहीं", "नही", "काटो",
+                "don't answer", "do not answer", "मना करें", "मना करो", "nahi", "nahin", "नहीं", "नही", "काटो",
                 "వద్దు", "కాదు", "లేదు", "కట్", "ಬೇಡ", "ಇಲ್ಲ", "ಕಟ್", "வேண்டாம்", "இல்லை", "கட்"))
             return Decision("DECLINE", null, null)
         if (Regex("\\b(not|never|don't|dont|do not|can't|cannot)\\b").containsMatchIn(text)) return null
