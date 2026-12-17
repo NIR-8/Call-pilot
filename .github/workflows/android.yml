@@ -95,6 +95,17 @@ jobs:
           name: call-pilot-apk-${{ github.run_number }}
           path: dist
 
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: call-pilot-${{ github.run_number }}
+          generate_release_notes: true
+          name: CallPilot APK ${{ github.run_number }}
+          files: dist/app-debug.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Publish APK to public NIR8 distribution
         if: github.event_name == 'push'
         run: |
@@ -112,13 +123,3 @@ jobs:
             -H "Content-Type: application/vnd.android.package-archive" \
             --data-binary @dist/app-debug.apk \
             "https://nir8-releases.tvk-manojkumar.workers.dev/upload/call-pilot/$VERSION"
-
-      - name: Publish GitHub release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: call-pilot-${{ github.run_number }}
-          generate_release_notes: true
-          name: CallPilot APK ${{ github.run_number }}
-          files: dist/app-debug.apk
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
