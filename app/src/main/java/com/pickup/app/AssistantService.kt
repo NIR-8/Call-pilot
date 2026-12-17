@@ -1,5 +1,6 @@
 package com.pickup.app
 
+import android.Manifest
 import android.app.Service
 import android.app.NotificationManager
 import android.content.Intent
@@ -7,6 +8,8 @@ import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.os.*
+import android.provider.Settings
+import android.content.pm.PackageManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.telephony.PhoneStateListener
@@ -33,6 +36,8 @@ class AssistantService : Service() {
     private var startAt = 0L
     private var sawRinging = false
     private var tcb: Any? = null
+    private var voiceEnabled = false
+    private var voiceSession: VoiceCommandSession? = null
 
     override fun onBind(i: Intent?): IBinder? = null
 
@@ -57,6 +62,12 @@ class AssistantService : Service() {
         test = i?.getBooleanExtra("test", false) ?: false
         preview = i?.getBooleanExtra("preview", false) ?: false
         val demo = test || preview
+        voiceSession?.stop()
+        voiceSession = null
+        voiceEnabled = !demo && Store.flag(this, "voice_commands", false) &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
+            Settings.canDrawOverlays(this)
+        if (voiceEnabled) Overlay.show(this)
         number = i?.getStringExtra("number") ?: ""
         who = if (preview) "Dad" else if (test) "Test caller" else Notifier.name(this, number)
         known = demo || Notifier.lookup(this, number) != null
@@ -65,16 +76,30 @@ class AssistantService : Service() {
         val n = NotificationCompat.Builder(this, Notifier.CH)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("Pickup is announcing")
-            .setContentText("Use the call notification buttons to respond.")
+            .setContentText(if (voiceEnabled) "Say Answer, Decline, Later, Meeting or Driving, or use the call buttons." else "Use the call notification buttons to respond.")
             .setOngoing(true).build()
         try {
-            if (Build.VERSION.SDK_INT >= 29)
-                startForeground(7, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-            else startForeground(7, n)
+            if (Build.VERSION.SDK_INT >= 29) {
+                val types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or
+                    (if (voiceEnabled) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
+                startForeground(7, n, types)
+            } else startForeground(7, n)
         } catch (e: Exception) {
-            Store.log(this, "Announcement foreground start failed: ${e.javaClass.simpleName}")
-            stopSelf(id)
-            return START_NOT_STICKY
+            if (voiceEnabled) {
+                voiceEnabled = false
+                Overlay.hide(this)
+                try {
+                    if (Build.VERSION.SDK_INT >= 29) startForeground(7, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+                    else startForeground(7, n)
+                    Store.log(this, "Voice listening unavailable (${e.javaClass.simpleName}); notification controls remain active")
+                } catch (fallback: Exception) {
+                    Store.log(this, "Announcement foreground start failed: ${fallback.javaClass.simpleName}")
+                    stopSelf(id); return START_NOT_STICKY
+                }
+            } else {
+                Store.log(this, "Announcement foreground start failed: ${e.javaClass.simpleName}")
+                stopSelf(id); return START_NOT_STICKY
+            }
         }
         startAt = android.os.SystemClock.elapsedRealtime()
         if (!demo) watchCall()
@@ -113,11 +138,11 @@ class AssistantService : Service() {
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(u: String?) {}
             override fun onError(u: String?) { h.post { if (tts === source) stopSelf() } }
-            override fun onDone(u: String?) { h.post { if (tts === source && u == "announcement") stopSelf() } }
+            override fun onDone(u: String?) { h.post { if (tts === source && u == "announcement") afterAnnouncement() } }
         })
         val message = if (test)
             "Pickup announcement is working. Use the notification buttons to manage calls."
-        else Strings.notificationPrompt(sl(), vip, spoken())
+        else Strings.notificationPrompt(sl(), vip, spoken(), voiceEnabled)
         say(message)
     }
 
@@ -128,6 +153,36 @@ class AssistantService : Service() {
     }
 
     private fun spoken() = if (known) who else Strings.unknown(sl())
+
+    private fun afterAnnouncement() {
+        if (destroyed || finished) { stopSelf(); return }
+        if (!voiceEnabled || test || preview) { stopSelf(); return }
+        val lang = Store.sp(this).getString("lang", "") ?: ""
+        voiceSession = VoiceCommandSession(this, lang,
+            onDecision = { decision -> h.post { applyVoiceDecision(decision) } },
+            onUnclear = { h.post { voiceUnclear() } })
+        voiceSession?.start()
+    }
+
+    private fun applyVoiceDecision(decision: Decision) {
+        if (destroyed || finished) return
+        finished = true
+        voiceSession?.stop(); voiceSession = null
+        Actions.run(this, decision.action, number, decision.message, decision.minutes)
+        val acknowledgement = when (decision.action) {
+            "ANSWER" -> ""
+            "DECLINE" -> Strings.declined(sl())
+            else -> Strings.texted(sl(), spoken())
+        }
+        if (acknowledgement.isBlank()) stopSelf() else say(acknowledgement)
+    }
+
+    private fun voiceUnclear() {
+        if (destroyed || finished) return
+        finished = true
+        voiceSession?.stop(); voiceSession = null
+        say(Strings.voiceUnclear(sl()))
+    }
 
     /** Use the configured cloud voice when selected; fall back to Android text-to-speech. */
     private fun say(text: String) {
@@ -153,7 +208,7 @@ class AssistantService : Service() {
                 .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             m.setDataSource(f.absolutePath)
-            m.setOnCompletionListener { f.delete(); stopSelf() }
+            m.setOnCompletionListener { f.delete(); afterAnnouncement() }
             m.setOnErrorListener { _, _, _ -> f.delete(); speakTts(text); true }
             m.setOnPreparedListener { it.start() }
             m.prepareAsync()
@@ -202,6 +257,7 @@ class AssistantService : Service() {
         if (!sawRinging && android.os.SystemClock.elapsedRealtime() - startAt < 2500) return
         finished = true
         h.removeCallbacksAndMessages(null)
+        voiceSession?.stop(); voiceSession = null
         try { tts?.stop(); mp?.stop() } catch (e: Exception) { }
         try { getSystemService(NotificationManager::class.java).cancel(Notifier.NID) } catch (e: Exception) { }
         stopSelf()
@@ -211,6 +267,8 @@ class AssistantService : Service() {
         destroyed = true
         finished = true
         h.removeCallbacksAndMessages(null)
+        voiceSession?.stop(); voiceSession = null
+        Overlay.hide(this)
         try { tts?.stop(); tts?.shutdown(); mp?.release() } catch (e: Exception) { }
         try {
             val c = tcb
