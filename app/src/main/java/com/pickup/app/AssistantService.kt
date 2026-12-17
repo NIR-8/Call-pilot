@@ -64,6 +64,7 @@ class AssistantService : Service() {
         val demo = test || preview
         voiceSession?.stop()
         voiceSession = null
+        Overlay.hide(this)
         voiceEnabled = !demo && Store.flag(this, "voice_commands", false) &&
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
             Settings.canDrawOverlays(this)
