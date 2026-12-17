@@ -96,7 +96,13 @@ class MissedCallReceiver : BroadcastReceiver() {
                     else "Sorry, I missed your call. I'll get back to you as soon as I can."
                     Store.text(context, key, fallback)
                 }
-                Actions.sms(context, number, message)
+                // Do not claim a reply was queued when Android rejected SMS submission.
+                val submitted = Actions.sms(context, number, message)
+                if (!submitted) {
+                    Store.addHandled(context, number, if (silent) "Missed call (silent/vibrate): SMS submission failed" else "Missed call: SMS submission failed")
+                    Store.log(context, "Missed-call auto-reply was not submitted; check SMS permission, SIM availability and SMS settings")
+                    return@Thread
+                }
                 Store.addHandled(context, number, if (silent) "Missed call (silent/vibrate): reply queued" else "Missed call: reply queued")
                 Store.log(context, if (silent) "Missed call while silent/vibrate: auto-reply queued" else "Unanswered call: auto-reply queued")
             } catch (e: Exception) {
