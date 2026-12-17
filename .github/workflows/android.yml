@@ -87,12 +87,31 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
     steps:
       - name: Download APK artifact
         uses: actions/download-artifact@v4
         with:
           name: call-pilot-apk-${{ github.run_number }}
           path: dist
+
+      - name: Publish APK to public NIR8 distribution
+        if: github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          VERSION="1.7.${GITHUB_RUN_NUMBER}"
+          VERSION_CODE="$((1000 + GITHUB_RUN_NUMBER))"
+          RELEASE_DATE="$(date -u +'%Y-%m-%d')"
+          OIDC_URL="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=nir8-release-upload"
+          OIDC_TOKEN="$(curl -fsS -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "$OIDC_URL" | jq -r '.value')"
+          test -n "$OIDC_TOKEN" && test "$OIDC_TOKEN" != "null"
+          curl -fsS -X PUT \
+            -H "Authorization: Bearer $OIDC_TOKEN" \
+            -H "X-Release-Date: $RELEASE_DATE" \
+            -H "X-Version-Code: $VERSION_CODE" \
+            -H "Content-Type: application/vnd.android.package-archive" \
+            --data-binary @dist/app-debug.apk \
+            "https://nir8-releases.tvk-manojkumar.workers.dev/upload/call-pilot/$VERSION"
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
