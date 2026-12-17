@@ -80,7 +80,7 @@ jobs:
           APK_SIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -x "$APK_SIGNER"
           "$APK_SIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | tee /tmp/apk-signing.txt
-          ACTUAL="$(awk -F': ' '/certificate SHA-256 digest:/ {print tolower($2); exit}' /tmp/apk-signing.txt | tr -d ':[:space:]')"
+          ACTUAL="$(awk '/certificate SHA-256 digest:/ {print tolower($NF); exit}' /tmp/apk-signing.txt | tr -d ':[:space:]')"
           EXPECTED="da56c4532215570d61ae3fd825f9e29b544fd01b81d28263b4e44d9614ffef0e"
           if [ "$ACTUAL" != "$EXPECTED" ]; then
             echo "::error::APK signing certificate changed. Expected $EXPECTED, got $ACTUAL. Do not publish this build."
