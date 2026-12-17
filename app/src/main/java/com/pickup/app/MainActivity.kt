@@ -792,6 +792,7 @@ class MainActivity : Activity() {
         super.onResume()
         if (!dashboardBuilt) return
         if(::vaultStatusLabel.isInitialized) updateVaultStatusBadge()
+        Updater.autoCheck(this)
         resumeDashboardWork()
     }
 
