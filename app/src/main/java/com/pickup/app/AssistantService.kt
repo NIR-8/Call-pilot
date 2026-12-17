@@ -158,6 +158,7 @@ class AssistantService : Service() {
         if (destroyed || finished) { stopSelf(); return }
         if (!voiceEnabled || test || preview) { stopSelf(); return }
         val lang = Store.sp(this).getString("lang", "") ?: ""
+        Store.sp(this).edit().putString("voice_last", "listening").apply()
         voiceSession = VoiceCommandSession(this, lang,
             onDecision = { decision -> h.post { applyVoiceDecision(decision) } },
             onUnclear = { h.post { voiceUnclear() } })
