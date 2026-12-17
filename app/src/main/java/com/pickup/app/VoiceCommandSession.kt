@@ -35,9 +35,12 @@ class VoiceCommandSession(
                     val alternatives = results
                         ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         .orEmpty()
-                        .mapNotNull(::classify)
-                    val actions = alternatives.distinctBy { Triple(it.action, it.message, it.minutes) }
-                    complete(if (actions.size == 1) actions.first() else null)
+                        .filter { it.isNotBlank() }
+                    val decisions = alternatives.map(::classify)
+                    val actions = decisions.filterNotNull()
+                        .distinctBy { Triple(it.action, it.message, it.minutes) }
+                    // Every recognizer alternative must agree; one unclear or conflicting result cancels the action.
+                    complete(if (decisions.isNotEmpty() && decisions.all { it != null } && actions.size == 1) actions.first() else null)
                 }
 
                 override fun onError(error: Int) { complete(null) }
@@ -92,25 +95,33 @@ class VoiceCommandSession(
             .trim()
         if (text.isBlank()) return null
 
-        // A negated or self-contradictory phrase is deliberately treated as unclear.
+        // Explicit, short negative commands are safe. Longer negated phrases remain unclear.
+        if (text in setOf("no", "no thanks", "decline", "reject", "hang up", "end the call",
+                "don't answer", "do not answer", "nahi", "nahin", "नहीं", "नही", "काटो",
+                "వద్దు", "కాదు", "లేదు", "కట్", "ಬೇಡ", "ಇಲ್ಲ", "ಕಟ್", "வேண்டாம்", "இல்லை", "கட்"))
+            return Decision("DECLINE", null, null)
         if (Regex("\\b(not|never|don't|dont|do not|can't|cannot)\\b").containsMatchIn(text)) return null
 
-        if (Regex("^(please )?(answer|accept|pick up|pickup|yes|yeah|yep|yup|okay|ok)( the call)?( please)?$").matches(text))
+        if (Regex("^(please )?(answer|accept|pick up|pickup|yes|yeah|yep|yup|okay|ok)( the call)?( please)?$").matches(text) ||
+            text in setOf("yes please", "please answer", "हाँ", "हां", "हाँ उठाओ", "हां उठाओ", "उठाओ", "उठा लो",
+                "అవును", "ఎత్తు", "తీసుకో", "ಹೌದು", "ಎತ್ತು", "ஆம்", "எடு"))
             return Decision("ANSWER", null, null)
 
-        if (Regex("^(please )?(decline|reject|hang up|end the call|no|no thanks)( please)?$").matches(text))
-            return Decision("DECLINE", null, null)
-
-        if (Regex("^(i am |i'm )?(in a )?meeting( right now)?$").matches(text) || text == "meeting")
+        if (text == "meeting" || Regex("^(i am |i'm )?(in a )?meeting( right now)?$").matches(text) ||
+            listOf("मीटिंग", "మీటింగ్", "ಮೀಟಿಂಗ್", "கூட்டம்").any { it in text })
             return Decision("MEETING", null, null)
 
-        if (Regex("^(i am |i'm )?(currently )?driving$").matches(text) || text == "driving")
+        if (text == "driving" || Regex("^(i am |i'm )?(currently )?driving$").matches(text) ||
+            listOf("ड्राइविंग", "ड्राइव", "గుర్తు", "డ్రైవింగ్", "డ్రైవ్", "ಡ್ರೈವಿಂಗ್", "ಡ್ರೈವ್", "ட்ரைவிங்", "ட்ரைவ்", "வண்டி").any { it in text })
             return Decision("DRIVING", null, null)
 
-        if (Regex("^(call me )?(later|back later)$").matches(text) || text == "later" || text == "call back")
-            return Decision("LATER", null, Actions.parseMinutes(text))
+        val minutes = Actions.parseMinutes(text)
+        if (text == "later" || text.contains("later") || text == "call back" ||
+            (minutes != null && (text.contains("call") || text.contains("back"))))
+            return Decision("LATER", null, minutes)
 
-        if (text == "who is it" || text == "who is this" || text == "who's calling" || text == "ask who it is")
+        if (text == "who is it" || text == "who is this" || text == "who's calling" || text == "ask who it is" ||
+            listOf("कौन", "कौन है", "ఎవరు", "ఎవరు కాల్ చేస్తున్నారు", "ಯಾರು", "யார்").any { it in text })
             return Decision("ASK", null, null)
 
         val custom = Regex("^(tell (him|her|them|the caller)|text)( that)? (.+)$").find(text)
