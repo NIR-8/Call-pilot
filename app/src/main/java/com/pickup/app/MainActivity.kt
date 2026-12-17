@@ -1001,6 +1001,8 @@ class MainActivity : Activity() {
             if (!granted) {
                 Store.sp(this).edit().putBoolean("voice_commands", false).apply()
                 Toast.makeText(this, "Microphone permission was not granted. Notification controls remain available.", Toast.LENGTH_LONG).show()
+                recreate()
+                return
             } else if (!Settings.canDrawOverlays(this)) {
                 Toast.makeText(this, "Allow display over other apps to enable voice commands during calls.", Toast.LENGTH_LONG).show()
                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
