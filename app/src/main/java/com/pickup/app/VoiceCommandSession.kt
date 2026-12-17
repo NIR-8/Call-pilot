@@ -108,21 +108,21 @@ class VoiceCommandSession(
             return Decision("ANSWER", null, null)
 
         if (text == "meeting" || Regex("^(i am |i'm )?(in a )?meeting( right now)?$").matches(text) ||
-            listOf("मीटिंग", "మీటింగ్", "ಮೀಟಿಂಗ್", "கூட்டம்").any { it in text })
+            text in setOf("मीटिंग", "మీటింగ్", "ಮೀಟಿಂಗ್", "கூட்டம்"))
             return Decision("MEETING", null, null)
 
         if (text == "driving" || Regex("^(i am |i'm )?(currently )?driving$").matches(text) ||
-            listOf("ड्राइविंग", "ड्राइव", "డ్రైవింగ్", "డ్రైవ్", "ಡ್ರೈವಿಂಗ್", "ಡ್ರೈವ್", "ட்ரைவிங்", "ட்ரைவ்", "வண்டி").any { it in text })
+            text in setOf("ड्राइविंग", "ड्राइव", "డ్రైవింగ్", "డ్రైవ్", "ಡ್ರೈವಿಂಗ್", "ಡ್ರೈವ್", "ட்ரைவிங்", "ட்ரைவ்"))
             return Decision("DRIVING", null, null)
 
         val minutes = Actions.parseMinutes(text)
         if (text == "later" || text.contains("later") || text == "call back" ||
-            listOf("बाद में", "बाद", "తర్వాత", "తరువాత", "ನಂತರ", "பிறகு", "அப்புறம்").any { it in text } ||
+            text in setOf("बाद में", "తర్వాత", "తరువాత", "ನಂತರ", "பிறகு", "அப்புறம்") ||
             (minutes != null && (text.contains("call") || text.contains("back"))))
             return Decision("LATER", null, minutes)
 
         if (text == "who is it" || text == "who is this" || text == "who's calling" || text == "ask who it is" ||
-            listOf("कौन", "कौन है", "ఎవరు", "ఎవరు కాల్ చేస్తున్నారు", "ಯಾರು", "யார்").any { it in text })
+            text in setOf("कौन", "कौन है", "ఎవరు", "ఎవరు కాల్ చేస్తున్నారు", "ಯಾರು", "யார்"))
             return Decision("ASK", null, null)
 
         val custom = Regex("^(tell (him|her|them|the caller)|text)( that)? (.+)$").find(text)
