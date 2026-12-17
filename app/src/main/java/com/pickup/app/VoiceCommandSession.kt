@@ -112,11 +112,12 @@ class VoiceCommandSession(
             return Decision("MEETING", null, null)
 
         if (text == "driving" || Regex("^(i am |i'm )?(currently )?driving$").matches(text) ||
-            listOf("ड्राइविंग", "ड्राइव", "గుర్తు", "డ్రైవింగ్", "డ్రైవ్", "ಡ್ರೈವಿಂಗ್", "ಡ್ರೈವ್", "ட்ரைவிங்", "ட்ரைவ்", "வண்டி").any { it in text })
+            listOf("ड्राइविंग", "ड्राइव", "డ్రైవింగ్", "డ్రైవ్", "ಡ್ರೈವಿಂಗ್", "ಡ್ರೈವ್", "ட்ரைவிங்", "ட்ரைவ்", "வண்டி").any { it in text })
             return Decision("DRIVING", null, null)
 
         val minutes = Actions.parseMinutes(text)
         if (text == "later" || text.contains("later") || text == "call back" ||
+            listOf("बाद में", "बाद", "తర్వాత", "తరువాత", "ನಂತರ", "பிறகு", "அப்புறம்").any { it in text } ||
             (minutes != null && (text.contains("call") || text.contains("back"))))
             return Decision("LATER", null, minutes)
 
