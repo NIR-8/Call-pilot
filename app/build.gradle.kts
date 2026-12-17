@@ -1,8 +1,15 @@
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+val releaseDate = LocalDate.now(ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH))
 
 val pickupSigningEnabled = System.getenv("PICKUP_SIGNING_ENABLED") == "true"
 
 android {
+    buildFeatures { buildConfig = true }
     namespace = "com.pickup.app"
     if (pickupSigningEnabled) {
         signingConfigs {
@@ -17,6 +24,7 @@ android {
     }
     compileSdk = 36
     defaultConfig {
+        buildConfigField("String", "RELEASE_DATE", "\"$releaseDate\"")
         applicationId = "com.pickup.app"
         minSdk = 29
         targetSdk = 36
