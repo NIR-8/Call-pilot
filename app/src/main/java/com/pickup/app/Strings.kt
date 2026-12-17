@@ -34,12 +34,23 @@ object Strings {
         "${vipTag(vip)}$who నుండి కాల్ వస్తోంది. ఎత్తాలా?",
         "${vipTag(vip)}$who ಕರೆ ಮಾಡುತ್ತಿದ್ದಾರೆ. ಎತ್ತಬೇಕೇ?",
         "${vipTag(vip)}$who அழைக்கிறார். எடுக்கவா?")
-    fun notificationPrompt(lang: String, vip: Boolean, who: String) = pick(lang,
-        "${vipTag(vip)}$who is calling. Use the call notification buttons to answer or choose a reply.",
-        "${vipTag(vip)}$who का कॉल आ रहा है। जवाब देने या संदेश चुनने के लिए कॉल नोटिफ़िकेशन के बटन दबाएँ।",
-        "${vipTag(vip)}$who నుండి కాల్ వస్తోంది. సమాధానం ఇవ్వడానికి లేదా ప్రత్యుత్తరం ఎంచుకోవడానికి కాల్ నోటిఫికేషన్ బటన్లను ఉపయోగించండి.",
-        "${vipTag(vip)}$who ಕರೆ ಮಾಡುತ್ತಿದ್ದಾರೆ. ಉತ್ತರಿಸಲು ಅಥವಾ ಪ್ರತ್ಯುತ್ತರ ಆಯ್ಕೆ ಮಾಡಲು ಕರೆ ಅಧಿಸೂಚನೆಯ ಬಟನ್‌ಗಳನ್ನು ಬಳಸಿ.",
-        "${vipTag(vip)}$who அழைக்கிறார். பதிலளிக்க அல்லது பதில் தேர்வு செய்ய அழைப்பு அறிவிப்பு பொத்தான்களைப் பயன்படுத்தவும்.")
+    fun notificationPrompt(lang: String, vip: Boolean, who: String, voice: Boolean = false) = pick(lang,
+        if (voice) "${vipTag(vip)}Incoming call from $who. Would you like to answer? You can say Answer, Decline, Later, Meeting, or Driving."
+        else "${vipTag(vip)}Incoming call from $who. Would you like to answer? You can also choose a response in the call notification.",
+        if (voice) "${vipTag(vip)}$who का कॉल आ रहा है। क्या मैं कॉल उठाऊँ? आप उठाएँ, मना करें, बाद में, मीटिंग या ड्राइविंग कह सकते हैं।"
+        else "${vipTag(vip)}$who का कॉल आ रहा है। क्या मैं कॉल उठाऊँ? आप कॉल नोटिफ़िकेशन से जवाब चुन सकते हैं।",
+        if (voice) "${vipTag(vip)}$who నుండి కాల్ వస్తోంది. ఎత్తాలా? ఎత్తు, వద్దు, తర్వాత, మీటింగ్ లేదా డ్రైవింగ్ అని చెప్పవచ్చు."
+        else "${vipTag(vip)}$who నుండి కాల్ వస్తోంది. ఎత్తాలా? కాల్ నోటిఫికేషన్‌లో సమాధానాన్ని ఎంచుకోవచ్చు.",
+        if (voice) "${vipTag(vip)}$who ಕರೆ ಮಾಡುತ್ತಿದ್ದಾರೆ. ಎತ್ತಬೇಕೇ? ಎತ್ತು, ಬೇಡ, ನಂತರ, ಸಭೆ ಅಥವಾ ಚಾಲನೆ ಎಂದು ಹೇಳಬಹುದು."
+        else "${vipTag(vip)}$who ಕರೆ ಮಾಡುತ್ತಿದ್ದಾರೆ. ಎತ್ತಬೇಕೇ? ಕರೆ ಅಧಿಸೂಚನೆಯಲ್ಲಿ ಉತ್ತರವನ್ನು ಆಯ್ಕೆ ಮಾಡಬಹುದು.",
+        if (voice) "${vipTag(vip)}$who அழைக்கிறார். எடுக்கவா? எடு, வேண்டாம், பிறகு, கூட்டம் அல்லது வாகனம் ஓட்டுகிறேன் என்று சொல்லலாம்."
+        else "${vipTag(vip)}$who அழைக்கிறார். எடுக்கவா? அழைப்பு அறிவிப்பில் பதிலைத் தேர்ந்தெடுக்கலாம்.")
+    fun voiceUnclear(lang: String) = pick(lang,
+        "I didn't catch a clear command. Please use the call notification buttons.",
+        "स्पष्ट आदेश समझ नहीं आया। कृपया कॉल नोटिफ़िकेशन के बटन इस्तेमाल करें.",
+        "స్పష్టమైన ఆదేశం అర్థం కాలేదు. దయచేసి కాల్ నోటిఫికేషన్ బటన్లను ఉపయోగించండి.",
+        "ಸ್ಪಷ್ಟ ಆಜ್ಞೆ ಅರ್ಥವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಕರೆ ಅಧಿಸೂಚನೆಯ ಬಟನ್‌ಗಳನ್ನು ಬಳಸಿ.",
+        "தெளிவான கட்டளை புரியவில்லை. அழைப்பு அறிவிப்பு பொத்தான்களைப் பயன்படுத்தவும்.")
     fun unknown(lang: String) = pick(lang, "Unknown number", "अज्ञात नंबर", "తెలియని నంబర్", "ಅಪರಿಚಿತ ಸಂಖ್ಯೆ", "தெரியாத எண்")
     fun retry(lang: String) = pick(lang,
         "Sorry, I didn't catch that. Answer, call later, decline, or ask who it is?",
