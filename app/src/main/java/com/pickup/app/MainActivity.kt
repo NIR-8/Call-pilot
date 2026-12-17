@@ -591,7 +591,7 @@ class MainActivity : Activity() {
                 try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
                 catch (e: Exception) { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
             },
-            "4. Allow display over other apps" to {
+            "4. Optional: allow display over other apps (voice commands)" to {
                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             },
             "5. App settings (allow auto-launch)" to {
@@ -1075,9 +1075,11 @@ class MainActivity : Activity() {
             Triple(perm(Manifest.permission.POST_NOTIFICATIONS), "Notifications", true),
             Triple(getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_CALL_SCREENING), "Call screening app", true),
             Triple(getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName), "Battery unrestricted", true),
-            Triple(Settings.canDrawOverlays(this), "Display over other apps", true)
         ) + if (Store.flag(this, "voice_commands", false))
-            listOf(Triple(perm(Manifest.permission.RECORD_AUDIO), "Microphone (voice commands)", true))
+            listOf(
+                Triple(perm(Manifest.permission.RECORD_AUDIO), "Microphone (voice commands)", true),
+                Triple(Settings.canDrawOverlays(this), "Voice-command overlay access", true)
+            )
         else emptyList()
         statusBox.removeAllViews()
         for ((ok, label, _) in items) {
