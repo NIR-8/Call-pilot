@@ -551,7 +551,7 @@ class MainActivity : Activity() {
                 !pOn -> { dashHead.text = "Pickup is OFF"; dashHead.setTextColor(cBad); dashSub.text = "Every call rings normally" }
                 busyOn -> { dashHead.text = "Busy mode is ON"; dashHead.setTextColor(cPrimaryDark); dashSub.text = "Handling all calls until ${clock(bu)}  (${timeLeft(bu)})" }
                 curSch != null -> { dashHead.text = Store.scheduleName(this, curSch) + " is ON"; dashHead.setTextColor(cPrimaryDark); dashSub.text = "Auto-handling calls until ${clock(schEnd)}  (${timeLeft(schEnd)})" }
-                else -> { dashHead.text = "Listening for calls"; dashHead.setTextColor(cPrimaryDark); dashSub.text = "Asking you by voice on every call" }
+                else -> { dashHead.text = "Ready for calls"; dashHead.setTextColor(cPrimaryDark); dashSub.text = if (Store.flag(this, "voice_commands", false)) "Caller announcements, optional voice commands and notification controls are ready" else "Caller announcements and notification controls are ready; microphone is not used" }
             }
             dashRows.removeAllViews()
             val missed = if (busyOn) Store.busyCallers(this).size else 0
@@ -750,6 +750,18 @@ class MainActivity : Activity() {
         val vc = card("Language and voice")
         val langs = listOf("" to "Phone default", "en-IN" to "English (India)", "en-US" to "English (US)",
             "hi-IN" to "Hindi", "te-IN" to "Telugu", "kn-IN" to "Kannada", "ta-IN" to "Tamil")
+        vc.addView(sw("Voice commands on incoming calls", "voice_commands", false,
+            "Microphone is used only after a caller announcement. Notification buttons always remain available.") { enabled ->
+            if (enabled) {
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 80)
+                } else if (!Settings.canDrawOverlays(this)) {
+                    Toast.makeText(this, "Allow display over other apps to enable hands-free voice commands.", Toast.LENGTH_LONG).show()
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                }
+            }
+        }, lp(t = 8))
+        vc.addView(tv("Bluetooth headsets and watches use Android call controls when the device supports them.", 12f, cMuted), lp(t = 4))
         vc.addView(tv("Language", 13f, cMuted), lp(t = 10))
         vc.addView(spinner(langs.map { it.second }, langs.indexOfFirst { it.first == sp.getString("lang", "") }.coerceAtLeast(0)) {
             sp.edit().putString("lang", langs[it].first).apply(); refreshVoices()
@@ -984,6 +996,17 @@ class MainActivity : Activity() {
             else startActivity(Intent(Intent.ACTION_DIAL, uri))
         }
         if (requestCode == 1) refreshStatus()
+        if (requestCode == 80) {
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                Store.sp(this).edit().putBoolean("voice_commands", false).apply()
+                Toast.makeText(this, "Microphone permission was not granted. Notification controls remain available.", Toast.LENGTH_LONG).show()
+            } else if (!Settings.canDrawOverlays(this)) {
+                Toast.makeText(this, "Allow display over other apps to enable voice commands during calls.", Toast.LENGTH_LONG).show()
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            }
+            refreshStatus()
+        }
         if (requestCode == 79) {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 managePeople(pendingPeopleIsVip)
@@ -1052,7 +1075,10 @@ class MainActivity : Activity() {
             Triple(perm(Manifest.permission.POST_NOTIFICATIONS), "Notifications", true),
             Triple(getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_CALL_SCREENING), "Call screening app", true),
             Triple(getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName), "Battery unrestricted", true),
-            Triple(Settings.canDrawOverlays(this), "Display over other apps", true))
+            Triple(Settings.canDrawOverlays(this), "Display over other apps", true)
+        ) + if (Store.flag(this, "voice_commands", false))
+            listOf(Triple(perm(Manifest.permission.RECORD_AUDIO), "Microphone (voice commands)", true))
+        else emptyList()
         statusBox.removeAllViews()
         for ((ok, label, _) in items) {
             val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -1065,9 +1091,10 @@ class MainActivity : Activity() {
         }
         val voice = Store.sp(this).getString("voice_last", "") ?: ""
         val vTxt = when {
+            !Store.flag(this, "voice_commands", false) -> "Voice commands are off; Pickup does not use the microphone."
             voice == "ok" -> "Last real call: voice assistant started"
-            voice.isBlank() -> "No real call yet (voice not verified)"
-            else -> "Last real call: voice $voice. Use the notification buttons."
+            voice.isBlank() -> "Voice commands enabled; awaiting a real call test."
+            else -> "Last voice status: $voice. Notification controls remain available."
         }
         statusBox.addView(TextView(this).apply {
             text = vTxt; textSize = 12f; setTextColor(if (voice.isNotBlank() && voice != "ok") cBad else cMuted); setPadding(0, dp(6), 0, 0)
