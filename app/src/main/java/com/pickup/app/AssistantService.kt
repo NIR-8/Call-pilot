@@ -19,7 +19,7 @@ import androidx.core.app.NotificationCompat
 import java.io.File
 import java.util.Locale
 
-/** Announces the caller. Call decisions are made with notification buttons; this service never opens the microphone. */
+/** Announces callers and optionally captures one explicit voice command when the user enables it. */
 class AssistantService : Service() {
     private var tts: TextToSpeech? = null
     private var mp: MediaPlayer? = null
