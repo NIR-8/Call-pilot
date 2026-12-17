@@ -1,5 +1,10 @@
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
-val releaseDate = java.time.LocalDate.now(java.time.ZoneOffset.UTC).format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH))
+val releaseDate = LocalDate.now(ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH))
 
 val pickupSigningEnabled = System.getenv("PICKUP_SIGNING_ENABLED") == "true"
 
