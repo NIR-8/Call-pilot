@@ -287,6 +287,7 @@ class MainActivity : Activity() {
         voiceBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         // ---------- small builders ----------
+        var cardHost: LinearLayout = col
         fun tv(t: String, s: Float = 14f, color: Int = cText, bold: Boolean = false) = TextView(this).apply {
             text = t; textSize = s; setTextColor(color)
             typeface = Typeface.create("sans-serif" + if (bold) "-medium" else "", Typeface.NORMAL)
@@ -304,14 +305,14 @@ class MainActivity : Activity() {
             val key = "open_" + title
             val store = Store.sp(this)
             fun show(open: Boolean) { body.visibility = if (open) View.VISIBLE else View.GONE; arrow.rotation = if (open) 90f else 0f }
-            show(store.getBoolean(key, title == "Right now" || title == "Setup"))
+            show(store.getBoolean(key, title == "Right now" || title == "Setup" || title == "Configure"))
             head.setOnClickListener {
                 val o = body.visibility != View.VISIBLE
                 show(o); store.edit().putBoolean(key, o).apply()
             }
             outer.addView(head); outer.addView(body)
             if (subtitle != null) body.addView(tv(subtitle, 13f, cMuted), lp(b = 4))
-            col.addView(outer, lp(t = 10))
+            cardHost.addView(outer, lp(t = 10))
             return body
         }
         fun space(c: LinearLayout, h: Int = 10) = c.addView(View(this), lp(h = h))
@@ -600,6 +601,11 @@ class MainActivity : Activity() {
         steps.forEach { (t, a) -> setup.addView(btn(t, false, a), lp(t = 6)) }
         setup.addView(tv("If Send SMS stays red: open App settings, tap the three dots, choose Allow restricted settings, then grant again.", 12f, cMuted), lp(t = 10))
 
+        // ---------- central configuration menu ----------
+        val configure = card("Configure", "All call behaviour, gestures, announcements and voice preferences")
+        configure.addView(tv("Choose how CallPilot responds to calls and how spoken announcements sound. Options that Android restricts will explain their limits.", 13f, cMuted), lp(t = 6))
+        cardHost = configure
+
         // ---------- call rules ----------
         val rules = card("Call rules")
         rules.addView(tv("VIPs and coworkers", 14f, cPrimaryDark, true), lp(t = 8))
@@ -707,6 +713,9 @@ class MainActivity : Activity() {
         ann.addView(btn("Choose apps") { pickApps { annRefresh() } }, lp(t = 8))
         ann.addView(btn("Allow notification access") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }, lp(t = 8))
 
+        // Keep account connection separate from call configuration.
+        cardHost = col
+
         // ---------- shared OneVault account ----------
         val cl = card("OneVault connection", "Pickup uses the same Vault account as OneVault for encrypted call logs and remote controls")
         cl.addView(sw("Send call log to OneVault", "cloud_log", false, "Encrypted call events sync to your Vault account"))
@@ -751,8 +760,10 @@ class MainActivity : Activity() {
         schedule(sch, 4, "Shift C (overnight)", "Message (empty = default working text)")
         schedule(sch, 5, "Custom", "Message (empty = default working text)")
 
+        // Voice and gesture preferences live in the central Configure menu.
+        cardHost = configure
         // ---------- language & voice ----------
-        val vc = card("Language and voice")
+        val vc = card("Announcements, sound and gestures")
         val langs = listOf("" to "Phone default", "en-IN" to "English (India)", "en-US" to "English (US)",
             "hi-IN" to "Hindi", "te-IN" to "Telugu", "kn-IN" to "Kannada", "ta-IN" to "Tamil")
         vc.addView(tv("Language", 13f, cMuted), lp(t = 10))
@@ -804,6 +815,9 @@ class MainActivity : Activity() {
             }
         }, lp(t = 8))
         slider(vc, "Speed", "rate", 50, 150, 100, "%")
+        slider(vc, "Pitch", "pitch", 50, 150, 100, "%")
+        vc.addView(tv("Announcement sound uses your phone's Text-to-speech engine and media volume. Use Test voice to preview the selected language, voice, speed and pitch.", 12f, cMuted), lp(t = 6))
+        cardHost = col
 
         // ---------- activity ----------
         val upd = card("App update")
