@@ -661,7 +661,7 @@ class MainActivity : Activity() {
         busy.addView(busyRow, lp(t = 8))
 
         // ---------- handled calls ----------
-        val hc = card("Handled calls", "Calls Pickup dealt with, with a Call button to ring them back")
+        val hc = card("Handled calls", "Automatically cleared after 6 days; use Clear to remove them sooner")
         hc.addView(sw("No busy tone", "ringout", true, "Busy mode, shifts and the not-in-contacts rule let the caller hear normal ringing (or your carrier voicemail) instead of a busy tone"))
         val handledBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         hc.addView(btn("Clear handled history") {
