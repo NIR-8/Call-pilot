@@ -6,6 +6,12 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import kotlin.math.abs
+import kotlin.math.sqrt
 import android.os.*
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -33,6 +39,15 @@ class AssistantService : Service() {
     private var startAt = 0L
     private var sawRinging = false
     private var tcb: Any? = null
+    private var sensorManager: SensorManager? = null
+    private var motionSensor: Sensor? = null
+    private var lastShakeAt = 0L
+    private var lastBackTapAt = 0L
+    private var lastBackTapPairAt = 0L
+    private var lastX = 0f
+    private var lastY = 0f
+    private var lastZ = 0f
+    private var gestureListener: SensorEventListener? = null
 
     override fun onBind(i: Intent?): IBinder? = null
 
@@ -77,7 +92,7 @@ class AssistantService : Service() {
             return START_NOT_STICKY
         }
         startAt = android.os.SystemClock.elapsedRealtime()
-        if (!demo) watchCall()
+        if (!demo) { watchCall(); startAnswerGestures() }
         lateinit var createdTts: TextToSpeech
         createdTts = TextToSpeech(this) { status ->
             if (tts === createdTts) onTtsInit(status, createdTts)
@@ -196,11 +211,83 @@ class AssistantService : Service() {
         } catch (e: Throwable) { Store.log(this, "Call watching unavailable: ${e.javaClass.simpleName}") }
     }
 
+
+    /**
+     * Optional, local-only motion shortcuts. No microphone, network, or accessibility
+     * service is used. Both shortcuts are opt-in and only act while this service is
+     * tracking a real ringing call.
+     */
+    private fun startAnswerGestures() {
+        val prefs = Store.sp(this)
+        if (!prefs.getBoolean("gesture_shake_answer", false) &&
+            !prefs.getBoolean("gesture_backtap_answer", false)) return
+        val manager = getSystemService(SensorManager::class.java) ?: return
+        val sensor = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+        sensorManager = manager
+        motionSensor = sensor
+        lastShakeAt = 0L
+        lastBackTapAt = 0L
+        lastBackTapPairAt = 0L
+        val listener = object : SensorEventListener {
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+            override fun onSensorChanged(event: SensorEvent) {
+                if (finished || destroyed || !sawRinging) return
+                val x = event.values[0]
+                val y = event.values[1]
+                val z = event.values[2]
+                val now = android.os.SystemClock.elapsedRealtime()
+                val dx = abs(x - lastX)
+                val dy = abs(y - lastY)
+                val dz = abs(z - lastZ)
+                lastX = x; lastY = y; lastZ = z
+
+                if (prefs.getBoolean("gesture_shake_answer", false) &&
+                    sqrt((dx * dx + dy * dy).toDouble()) > 15.0 &&
+                    now - lastShakeAt > 1400L) {
+                    lastShakeAt = now
+                    answerFromGesture("shake")
+                    return
+                }
+
+                // A sharp pair of back-panel taps produces two brief Z-axis impulses.
+                if (prefs.getBoolean("gesture_backtap_answer", false) && dz > 16f) {
+                    if (lastBackTapAt > 0L && now - lastBackTapAt in 90L..480L &&
+                        now - lastBackTapPairAt > 1400L) {
+                        lastBackTapPairAt = now
+                        lastBackTapAt = 0L
+                        answerFromGesture("double-back-tap")
+                    } else lastBackTapAt = now
+                }
+            }
+        }
+        gestureListener = listener
+        manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+    }
+
+    private fun answerFromGesture(source: String) {
+        if (finished || destroyed || !sawRinging || number.isBlank()) return
+        finished = true
+        stopAnswerGestures()
+        Store.log(this, "Incoming call answered by $source gesture")
+        Actions.run(this, "ANSWER", number)
+        h.removeCallbacksAndMessages(null)
+        try { tts?.stop(); mp?.stop() } catch (_: Exception) { }
+        stopSelf()
+    }
+
+    private fun stopAnswerGestures() {
+        try { gestureListener?.let { sensorManager?.unregisterListener(it) } } catch (_: Exception) { }
+        gestureListener = null
+        sensorManager = null
+        motionSensor = null
+    }
+
     private fun callState(state: Int) {
         if (finished || destroyed) return
         if (state == TelephonyManager.CALL_STATE_RINGING) { sawRinging = true; return }
         if (!sawRinging && android.os.SystemClock.elapsedRealtime() - startAt < 2500) return
         finished = true
+        stopAnswerGestures()
         h.removeCallbacksAndMessages(null)
         try { tts?.stop(); mp?.stop() } catch (e: Exception) { }
         try { getSystemService(NotificationManager::class.java).cancel(Notifier.NID) } catch (e: Exception) { }
@@ -210,6 +297,7 @@ class AssistantService : Service() {
     override fun onDestroy() {
         destroyed = true
         finished = true
+        stopAnswerGestures()
         h.removeCallbacksAndMessages(null)
         try { tts?.stop(); tts?.shutdown(); mp?.release() } catch (e: Exception) { }
         try {
