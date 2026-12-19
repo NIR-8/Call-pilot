@@ -116,8 +116,8 @@ class AssistantService : Service() {
             override fun onDone(u: String?) { h.post { if (tts === source && u == "announcement") stopSelf() } }
         })
         val message = if (test)
-            "Pickup announcement is working. Use the notification buttons to manage calls."
-        else Strings.notificationPrompt(sl(), vip, spoken())
+            "CallPilot announcement test. You can answer, decline, or send a quick reply from the call controls."
+        else Strings.incomingCall(sl(), vip, spoken())
         say(message)
     }
 
