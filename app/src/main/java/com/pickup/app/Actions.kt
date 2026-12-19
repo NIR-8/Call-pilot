@@ -4,11 +4,7 @@ import java.util.Locale
 
 import android.app.*
 import android.content.*
-import android.media.AudioDeviceInfo
-import android.media.AudioManager
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.telecom.TelecomManager
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
@@ -36,7 +32,7 @@ object Actions {
         val who = Notifier.name(c, number)
         try {
             when (action) {
-                "ANSWER" -> { tm.acceptRingingCall(); Store.log(c, "$who: answered"); if (Store.flag(c, "speaker", true)) speaker(c) }
+                "ANSWER" -> { tm.acceptRingingCall(); Store.log(c, "$who: answered") }
                 "DECLINE" -> { tm.endCall(); Store.log(c, "$who: declined") }
                 "LATER" -> {
                     val m = minutes ?: 60
@@ -58,30 +54,6 @@ object Actions {
             if (label != null) Store.addHandled(c, number, label)
         } catch (e: Exception) { Store.log(c, "$who: $action failed (${e.javaClass.simpleName})") }
         c.getSystemService(NotificationManager::class.java).cancel(Notifier.NID)
-    }
-
-    /** Best effort: turn on the loudspeaker a moment after the call connects (skipped if a headset is connected). */
-    fun speaker(c: Context) {
-        val app = c.applicationContext
-        val h = Handler(Looper.getMainLooper())
-        for (d in longArrayOf(1200, 2500, 4500)) h.postDelayed({ forceSpeaker(app) }, d)
-    }
-
-    @Suppress("DEPRECATION")
-    private fun forceSpeaker(c: Context) {
-        try {
-            val am = c.getSystemService(AudioManager::class.java)
-            val headset = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
-                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET || it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                it.type == AudioDeviceInfo.TYPE_USB_HEADSET }
-            if (headset) return
-            if (Build.VERSION.SDK_INT >= 31) {
-                am.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-                    ?.let { am.setCommunicationDevice(it) }
-            }
-            am.isSpeakerphoneOn = true
-        } catch (e: Exception) { }
     }
 
     /** Sends from the SIM that received the call (dual SIM) when known, otherwise the default SIM. Logs the result. */
