@@ -34,12 +34,13 @@ object Strings {
         "${vipTag(vip)}$who నుండి కాల్ వస్తోంది. ఎత్తాలా?",
         "${vipTag(vip)}$who ಕರೆ ಮಾಡುತ್ತಿದ್ದಾರೆ. ಎತ್ತಬೇಕೇ?",
         "${vipTag(vip)}$who அழைக்கிறார். எடுக்கவா?")
-    fun notificationPrompt(lang: String, vip: Boolean, who: String) = pick(lang,
-        "${vipTag(vip)}$who is calling. Use the call notification buttons to answer or choose a reply.",
-        "${vipTag(vip)}$who का कॉल आ रहा है। जवाब देने या संदेश चुनने के लिए कॉल नोटिफ़िकेशन के बटन दबाएँ।",
-        "${vipTag(vip)}$who నుండి కాల్ వస్తోంది. సమాధానం ఇవ్వడానికి లేదా ప్రత్యుత్తరం ఎంచుకోవడానికి కాల్ నోటిఫికేషన్ బటన్లను ఉపయోగించండి.",
-        "${vipTag(vip)}$who ಕರೆ ಮಾಡುತ್ತಿದ್ದಾರೆ. ಉತ್ತರಿಸಲು ಅಥವಾ ಪ್ರತ್ಯುತ್ತರ ಆಯ್ಕೆ ಮಾಡಲು ಕರೆ ಅಧಿಸೂಚನೆಯ ಬಟನ್‌ಗಳನ್ನು ಬಳಸಿ.",
-        "${vipTag(vip)}$who அழைக்கிறார். பதிலளிக்க அல்லது பதில் தேர்வு செய்ய அழைப்பு அறிவிப்பு பொத்தான்களைப் பயன்படுத்தவும்.")
+    /** Clear, actionable incoming-call announcement; does not imply that voice commands are listening. */
+    fun incomingCall(lang: String, vip: Boolean, who: String) = pick(lang,
+        "${vipTag(vip)}Incoming call from $who. Answer, decline, or send a quick reply using the CallPilot call controls.",
+        "${vipTag(vip)}$who का कॉल आ रहा है। CallPilot के कॉल कंट्रोल से कॉल उठाएँ, काटें या तुरंत संदेश भेजें।",
+        "${vipTag(vip)}$who నుండి కాల్ వస్తోంది. CallPilot కాల్ కంట్రోల్స్‌తో ఎత్తండి, తిరస్కరించండి లేదా త్వరిత సందేశం పంపండి.",
+        "${vipTag(vip)}$who ಅವರಿಂದ ಕರೆ ಬರುತ್ತಿದೆ. CallPilot ಕರೆ ನಿಯಂತ್ರಣಗಳಿಂದ ಸ್ವೀಕರಿಸಿ, ತಿರಸ್ಕರಿಸಿ ಅಥವಾ ತ್ವರಿತ ಸಂದೇಶ ಕಳುಹಿಸಿ.",
+        "${vipTag(vip)}$who அழைக்கிறார். CallPilot அழைப்புக் கட்டுப்பாடுகள் மூலம் பதிலளிக்கவும், நிராகரிக்கவும் அல்லது விரைவு செய்தி அனுப்பவும்.")
     fun unknown(lang: String) = pick(lang, "Unknown number", "अज्ञात नंबर", "తెలియని నంబర్", "ಅಪರಿಚಿತ ಸಂಖ್ಯೆ", "தெரியாத எண்")
     fun retry(lang: String) = pick(lang,
         "Sorry, I didn't catch that. Answer, call later, decline, or ask who it is?",
