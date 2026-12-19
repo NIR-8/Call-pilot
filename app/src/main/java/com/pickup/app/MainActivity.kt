@@ -756,6 +756,35 @@ class MainActivity : Activity() {
         }, lp(t = 4))
         vc.addView(tv("Voice", 13f, cMuted), lp(t = 12))
         vc.addView(voiceBox, lp(t = 4))
+        vc.addView(btn("Test voice") {
+            val engine = tts
+            if (engine == null) {
+                Toast.makeText(this, "Voice engine is still starting. Try again in a moment.", Toast.LENGTH_SHORT).show()
+            } else {
+                val language = sp.getString("lang", "") ?: ""
+                if (language.isNotEmpty()) {
+                    val result = engine.setLanguage(Locale.forLanguageTag(language))
+                    if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
+                        Toast.makeText(this, "That voice language is not installed. Using the phone default.", Toast.LENGTH_LONG).show()
+                        engine.setLanguage(Locale.getDefault())
+                    }
+                }
+                val selected = sp.getString("voice", "") ?: ""
+                if (selected.isNotEmpty()) engine.voices?.firstOrNull { it.name == selected }?.let { engine.voice = it }
+                engine.setSpeechRate(sp.getInt("rate", 100) / 100f)
+                engine.setPitch(sp.getInt("pitch", 100) / 100f)
+                engine.speak("CallPilot voice test. This is how your incoming call announcements will sound.",
+                    TextToSpeech.QUEUE_FLUSH, null, "callpilot_voice_test")
+            }
+        }, lp(t = 8))
+        vc.addView(btn("Demo incoming call announcement") {
+            val demo = Intent(this, AssistantService::class.java).putExtra("preview", true)
+            try {
+                if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(demo) else startService(demo)
+            } catch (e: Exception) {
+                Toast.makeText(this, "Could not start the announcement demo: ${e.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+            }
+        }, lp(t = 8))
         slider(vc, "Speed", "rate", 50, 150, 100, "%")
 
         // ---------- activity ----------
