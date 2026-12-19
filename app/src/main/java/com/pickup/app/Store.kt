@@ -324,6 +324,10 @@ object Store {
             if (p.size == 3) Triple(p[0].toLongOrNull() ?: 0L, p[1], p[2]) else null
         }
 
+    fun clearHandled(c: Context) {
+        sp(c).edit().remove("handled").apply()
+    }
+
     fun log(c: Context, line: String) {
         val t = SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(Date())
         purgeOld(c)
