@@ -287,6 +287,7 @@ class MainActivity : Activity() {
         voiceBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         // ---------- small builders ----------
+        var cardHost: LinearLayout = col
         fun tv(t: String, s: Float = 14f, color: Int = cText, bold: Boolean = false) = TextView(this).apply {
             text = t; textSize = s; setTextColor(color)
             typeface = Typeface.create("sans-serif" + if (bold) "-medium" else "", Typeface.NORMAL)
@@ -304,14 +305,14 @@ class MainActivity : Activity() {
             val key = "open_" + title
             val store = Store.sp(this)
             fun show(open: Boolean) { body.visibility = if (open) View.VISIBLE else View.GONE; arrow.rotation = if (open) 90f else 0f }
-            show(store.getBoolean(key, title == "Right now" || title == "Setup"))
+            show(store.getBoolean(key, title == "Right now" || title == "Setup" || title == "Configure"))
             head.setOnClickListener {
                 val o = body.visibility != View.VISIBLE
                 show(o); store.edit().putBoolean(key, o).apply()
             }
             outer.addView(head); outer.addView(body)
             if (subtitle != null) body.addView(tv(subtitle, 13f, cMuted), lp(b = 4))
-            col.addView(outer, lp(t = 10))
+            cardHost.addView(outer, lp(t = 10))
             return body
         }
         fun space(c: LinearLayout, h: Int = 10) = c.addView(View(this), lp(h = h))
@@ -600,6 +601,11 @@ class MainActivity : Activity() {
         steps.forEach { (t, a) -> setup.addView(btn(t, false, a), lp(t = 6)) }
         setup.addView(tv("If Send SMS stays red: open App settings, tap the three dots, choose Allow restricted settings, then grant again.", 12f, cMuted), lp(t = 10))
 
+        // ---------- central configuration menu ----------
+        val configure = card("Configure", "All call behaviour, gestures, announcements and voice preferences")
+        configure.addView(tv("Choose how CallPilot responds to calls and how spoken announcements sound. Options that Android restricts will explain their limits.", 13f, cMuted), lp(t = 6))
+        cardHost = configure
+
         // ---------- call rules ----------
         val rules = card("Call rules")
         rules.addView(tv("VIPs and coworkers", 14f, cPrimaryDark, true), lp(t = 8))
@@ -612,7 +618,6 @@ class MainActivity : Activity() {
         rules.addView(sw("Repeat callers ring through", "repeat", true, "Same person calls twice within 3 minutes"))
         rules.addView(sw("Auto-decline unknown callers", "blockunknown", false, "Numbers not in your contacts"))
         rules.addView(sw("Never text unknown numbers", "notextunknown", false, "Only reply to saved contacts"))
-        rules.addView(sw("Auto loudspeaker on answer", "speaker", true, "Skipped when a headset is connected"))
         rules.addView(tv("SMS reply SIM", 13f, cMuted), lp(t = 8))
         val simOpts = listOf("Phone default SIM", "Same SIM that got the call", "Always SIM 1", "Always SIM 2")
         rules.addView(spinner(simOpts, sp.getInt("sms_sim", if (sp.getBoolean("simreply2", false)) 1 else 0)) {
@@ -662,9 +667,15 @@ class MainActivity : Activity() {
         busy.addView(busyRow, lp(t = 8))
 
         // ---------- handled calls ----------
-        val hc = card("Handled calls", "Calls Pickup dealt with, with a Call button to ring them back")
+        val hc = card("Handled calls", "Automatically cleared after 6 days; use Clear to remove them sooner")
         hc.addView(sw("No busy tone", "ringout", true, "Busy mode, shifts and the not-in-contacts rule let the caller hear normal ringing (or your carrier voicemail) instead of a busy tone"))
         val handledBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        hc.addView(btn("Clear handled history") {
+            Store.clearHandled(this)
+            handledRefresh()
+            dashRefresh()
+            Toast.makeText(this, "Handled-call history cleared.", Toast.LENGTH_SHORT).show()
+        }, lp(t = 8))
         hc.addView(handledBox, lp(t = 8))
         handledRefresh = {
             handledBox.removeAllViews()
@@ -702,6 +713,9 @@ class MainActivity : Activity() {
         ann.addView(btn("Choose apps") { pickApps { annRefresh() } }, lp(t = 8))
         ann.addView(btn("Allow notification access") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }, lp(t = 8))
 
+        // Keep account connection separate from call configuration.
+        cardHost = col
+
         // ---------- shared OneVault account ----------
         val cl = card("OneVault connection", "Pickup uses the same Vault account as OneVault for encrypted call logs and remote controls")
         cl.addView(sw("Send call log to OneVault", "cloud_log", false, "Encrypted call events sync to your Vault account"))
@@ -736,6 +750,8 @@ class MainActivity : Activity() {
         cl.addView(btn("Create Vault ID") {
             showVaultRegistration()
         }, lp(t = 8))
+        // Weekly call schedules are part of Configure as well.
+        cardHost = configure
         // ---------- schedules ----------
         Store.normalizeShifts(this)
         val sch = card("Weekly schedules", "VIPs and repeat callers still ring through")
@@ -746,8 +762,10 @@ class MainActivity : Activity() {
         schedule(sch, 4, "Shift C (overnight)", "Message (empty = default working text)")
         schedule(sch, 5, "Custom", "Message (empty = default working text)")
 
+        // Voice and gesture preferences live in the central Configure menu.
+        cardHost = configure
         // ---------- language & voice ----------
-        val vc = card("Language and voice")
+        val vc = card("Announcements, sound and gestures")
         val langs = listOf("" to "Phone default", "en-IN" to "English (India)", "en-US" to "English (US)",
             "hi-IN" to "Hindi", "te-IN" to "Telugu", "kn-IN" to "Kannada", "ta-IN" to "Tamil")
         vc.addView(tv("Language", 13f, cMuted), lp(t = 10))
@@ -784,7 +802,12 @@ class MainActivity : Activity() {
         vc.addView(sw("Shake phone to reject", "gesture_shake_answer", false,
             "Shake firmly while the phone is ringing to decline the call. Disabled by default."))
         vc.addView(sw("Double-tap the back of the phone", "gesture_backtap_answer", false,
-            "Tap the back twice while ringing. Detection depends on your phone's motion sensor and case."))
+            "Tap the back twice while ringing. Requires Android phone-call permission; sensor detection varies by phone and case.") { enabled ->
+                if (enabled && android.os.Build.VERSION.SDK_INT >= 26 && checkSelfPermission(Manifest.permission.ANSWER_PHONE_CALLS) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(Manifest.permission.ANSWER_PHONE_CALLS), 78)
+                }
+            })
+        vc.addView(tv("No motion-sensor permission is needed. Android may still block shake-to-reject on phones where CallPilot is not the default dialer. During a ringing call, Volume Down normally silences the ringtone; Power-button behavior depends on your phone.", 12f, cMuted), lp(t = 6))
         vc.addView(btn("Demo incoming call announcement") {
             val demo = Intent(this, AssistantService::class.java).putExtra("preview", true)
             try {
@@ -794,6 +817,9 @@ class MainActivity : Activity() {
             }
         }, lp(t = 8))
         slider(vc, "Speed", "rate", 50, 150, 100, "%")
+        slider(vc, "Pitch", "pitch", 50, 150, 100, "%")
+        vc.addView(tv("Announcement sound uses your phone's Text-to-speech engine and media volume. Use Test voice to preview the selected language, voice, speed and pitch.", 12f, cMuted), lp(t = 6))
+        cardHost = col
 
         // ---------- activity ----------
         val upd = card("App update")
@@ -1021,6 +1047,11 @@ class MainActivity : Activity() {
             else startActivity(Intent(Intent.ACTION_DIAL, uri))
         }
         if (requestCode == 1) refreshStatus()
+        if (requestCode == 78 && (grantResults.isEmpty() || grantResults[0] != PackageManager.PERMISSION_GRANTED)) {
+            Store.sp(this).edit().putBoolean("gesture_backtap_answer", false).apply()
+            Toast.makeText(this, "Answer permission was not granted. Double-tap answering has been turned off.", Toast.LENGTH_LONG).show()
+            recreate()
+        }
         if (requestCode == 79) {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 managePeople(pendingPeopleIsVip)
