@@ -254,7 +254,7 @@ class AssistantService : Service() {
                     sqrt((dx * dx + dy * dy).toDouble()) > 15.0 &&
                     now - lastShakeAt > 1400L) {
                     lastShakeAt = now
-                    answerFromGesture("shake")
+                    rejectFromGesture("shake")
                     return
                 }
 
@@ -271,6 +271,17 @@ class AssistantService : Service() {
         }
         gestureListener = listener
         manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+    }
+
+    private fun rejectFromGesture(source: String) {
+        if (finished || destroyed || !sawRinging || number.isBlank()) return
+        finished = true
+        stopAnswerGestures()
+        Store.log(this, "Incoming call rejected by $source gesture")
+        Actions.run(this, "DECLINE", number)
+        h.removeCallbacksAndMessages(null)
+        try { tts?.stop(); mp?.stop() } catch (_: Exception) { }
+        stopSelf()
     }
 
     private fun answerFromGesture(source: String) {
