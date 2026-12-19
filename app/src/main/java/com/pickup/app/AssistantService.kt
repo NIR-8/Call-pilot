@@ -128,7 +128,16 @@ class AssistantService : Service() {
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(u: String?) {}
             override fun onError(u: String?) { h.post { if (tts === source) stopSelf() } }
-            override fun onDone(u: String?) { h.post { if (tts === source && u == "announcement") stopSelf() } }
+            override fun onDone(u: String?) {
+                h.post {
+                    if (tts === source && u == "announcement") {
+                        val keepForGestures = !test && !preview &&
+                            (Store.flag(this@AssistantService, "gesture_shake_answer", false) ||
+                             Store.flag(this@AssistantService, "gesture_backtap_answer", false))
+                        if (!keepForGestures) stopSelf()
+                    }
+                }
+            }
         })
         val message = if (test)
             "CallPilot announcement test. You can answer, decline, or send a quick reply from the call controls."
