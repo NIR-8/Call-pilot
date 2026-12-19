@@ -34,13 +34,13 @@ object Strings {
         "${vipTag(vip)}$who నుండి కాల్ వస్తోంది. ఎత్తాలా?",
         "${vipTag(vip)}$who ಕರೆ ಮಾಡುತ್ತಿದ್ದಾರೆ. ಎತ್ತಬೇಕೇ?",
         "${vipTag(vip)}$who அழைக்கிறார். எடுக்கவா?")
-    /** Clear, actionable incoming-call announcement; does not imply that voice commands are listening. */
+    /** Short, natural announcement. VIP wording is reserved for priority callers. */
     fun incomingCall(lang: String, vip: Boolean, who: String) = pick(lang,
-        "${vipTag(vip)}Incoming call from $who. Answer, decline, or send a quick reply using the CallPilot call controls.",
-        "${vipTag(vip)}$who का कॉल आ रहा है। CallPilot के कॉल कंट्रोल से कॉल उठाएँ, काटें या तुरंत संदेश भेजें।",
-        "${vipTag(vip)}$who నుండి కాల్ వస్తోంది. CallPilot కాల్ కంట్రోల్స్‌తో ఎత్తండి, తిరస్కరించండి లేదా త్వరిత సందేశం పంపండి.",
-        "${vipTag(vip)}$who ಅವರಿಂದ ಕರೆ ಬರುತ್ತಿದೆ. CallPilot ಕರೆ ನಿಯಂತ್ರಣಗಳಿಂದ ಸ್ವೀಕರಿಸಿ, ತಿರಸ್ಕರಿಸಿ ಅಥವಾ ತ್ವರಿತ ಸಂದೇಶ ಕಳುಹಿಸಿ.",
-        "${vipTag(vip)}$who அழைக்கிறார். CallPilot அழைப்புக் கட்டுப்பாடுகள் மூலம் பதிலளிக்கவும், நிராகரிக்கவும் அல்லது விரைவு செய்தி அனுப்பவும்.")
+        if (vip) "Priority contact, $who, is calling." else "Incoming call from $who.",
+        if (vip) "आपके खास संपर्क $who का कॉल आ रहा है।" else "$who का कॉल आ रहा है।",
+        if (vip) "మీ ప్రాధాన్య పరిచయం $who నుండి కాల్ వస్తోంది." else "$who నుండి కాల్ వస్తోంది.",
+        if (vip) "ನಿಮ್ಮ ಆದ್ಯತೆಯ ಸಂಪರ್ಕ $who ಕರೆ ಮಾಡುತ್ತಿದ್ದಾರೆ." else "$who ಅವರಿಂದ ಕರೆ ಬರುತ್ತಿದೆ.",
+        if (vip) "உங்கள் முக்கியத் தொடர்பு $who அழைக்கிறார்." else "$who அழைக்கிறார்.")
     fun unknown(lang: String) = pick(lang, "Unknown number", "अज्ञात नंबर", "తెలియని నంబర్", "ಅಪರಿಚಿತ ಸಂಖ್ಯೆ", "தெரியாத எண்")
     fun retry(lang: String) = pick(lang,
         "Sorry, I didn't catch that. Answer, call later, decline, or ask who it is?",
