@@ -777,6 +777,14 @@ class MainActivity : Activity() {
                     TextToSpeech.QUEUE_FLUSH, null, "callpilot_voice_test")
             }
         }, lp(t = 8))
+        vc.addView(TextView(this).apply {
+            text = "Hands-free answer shortcuts (optional)"
+            textSize = 13f; setTextColor(cMuted)
+        }, lp(t = 14))
+        vc.addView(sw("Shake phone to answer", "gesture_shake_answer", false,
+            "Shake firmly while the phone is ringing. Disabled by default to prevent accidental answers."))
+        vc.addView(sw("Double-tap the back of the phone", "gesture_backtap_answer", false,
+            "Tap the back twice while ringing. Detection depends on your phone's motion sensor and case."))
         vc.addView(btn("Demo incoming call announcement") {
             val demo = Intent(this, AssistantService::class.java).putExtra("preview", true)
             try {
