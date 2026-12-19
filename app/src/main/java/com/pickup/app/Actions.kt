@@ -33,7 +33,10 @@ object Actions {
         try {
             when (action) {
                 "ANSWER" -> { tm.acceptRingingCall(); Store.log(c, "$who: answered") }
-                "DECLINE" -> { tm.endCall(); Store.log(c, "$who: declined") }
+                "DECLINE" -> {
+                    if (tm.endCall()) Store.log(c, "$who: declined")
+                    else throw SecurityException("Android did not allow CallPilot to end this call")
+                }
                 "LATER" -> {
                     val m = minutes ?: 60
                     val msg = text ?: if (minutes != null) Strings.callback(c, m) else Store.text(c, "msg_later", Strings.later(c))
