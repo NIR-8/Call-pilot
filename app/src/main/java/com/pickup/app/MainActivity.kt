@@ -750,6 +750,8 @@ class MainActivity : Activity() {
         cl.addView(btn("Create Vault ID") {
             showVaultRegistration()
         }, lp(t = 8))
+        // Weekly call schedules are part of Configure as well.
+        cardHost = configure
         // ---------- schedules ----------
         Store.normalizeShifts(this)
         val sch = card("Weekly schedules", "VIPs and repeat callers still ring through")
