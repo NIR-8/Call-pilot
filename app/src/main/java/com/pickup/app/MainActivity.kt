@@ -612,7 +612,6 @@ class MainActivity : Activity() {
         rules.addView(sw("Repeat callers ring through", "repeat", true, "Same person calls twice within 3 minutes"))
         rules.addView(sw("Auto-decline unknown callers", "blockunknown", false, "Numbers not in your contacts"))
         rules.addView(sw("Never text unknown numbers", "notextunknown", false, "Only reply to saved contacts"))
-        rules.addView(sw("Auto loudspeaker on answer", "speaker", true, "Skipped when a headset is connected"))
         rules.addView(tv("SMS reply SIM", 13f, cMuted), lp(t = 8))
         val simOpts = listOf("Phone default SIM", "Same SIM that got the call", "Always SIM 1", "Always SIM 2")
         rules.addView(spinner(simOpts, sp.getInt("sms_sim", if (sp.getBoolean("simreply2", false)) 1 else 0)) {
@@ -665,6 +664,12 @@ class MainActivity : Activity() {
         val hc = card("Handled calls", "Calls Pickup dealt with, with a Call button to ring them back")
         hc.addView(sw("No busy tone", "ringout", true, "Busy mode, shifts and the not-in-contacts rule let the caller hear normal ringing (or your carrier voicemail) instead of a busy tone"))
         val handledBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        hc.addView(btn("Clear handled history") {
+            Store.clearHandled(this)
+            handledRefresh()
+            dashRefresh()
+            Toast.makeText(this, "Handled-call history cleared.", Toast.LENGTH_SHORT).show()
+        }, lp(t = 8))
         hc.addView(handledBox, lp(t = 8))
         handledRefresh = {
             handledBox.removeAllViews()
@@ -784,7 +789,12 @@ class MainActivity : Activity() {
         vc.addView(sw("Shake phone to reject", "gesture_shake_answer", false,
             "Shake firmly while the phone is ringing to decline the call. Disabled by default."))
         vc.addView(sw("Double-tap the back of the phone", "gesture_backtap_answer", false,
-            "Tap the back twice while ringing. Detection depends on your phone's motion sensor and case."))
+            "Tap the back twice while ringing. Requires Android phone-call permission; sensor detection varies by phone and case.") { enabled ->
+                if (enabled && android.os.Build.VERSION.SDK_INT >= 26 && checkSelfPermission(Manifest.permission.ANSWER_PHONE_CALLS) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(Manifest.permission.ANSWER_PHONE_CALLS), 78)
+                }
+            })
+        vc.addView(tv("No motion-sensor permission is needed. Android may still block shake-to-reject on phones where CallPilot is not the default dialer. During a ringing call, Volume Down normally silences the ringtone; Power-button behavior depends on your phone.", 12f, cMuted), lp(t = 6))
         vc.addView(btn("Demo incoming call announcement") {
             val demo = Intent(this, AssistantService::class.java).putExtra("preview", true)
             try {
@@ -1021,6 +1031,11 @@ class MainActivity : Activity() {
             else startActivity(Intent(Intent.ACTION_DIAL, uri))
         }
         if (requestCode == 1) refreshStatus()
+        if (requestCode == 78 && (grantResults.isEmpty() || grantResults[0] != PackageManager.PERMISSION_GRANTED)) {
+            Store.sp(this).edit().putBoolean("gesture_backtap_answer", false).apply()
+            Toast.makeText(this, "Answer permission was not granted. Double-tap answering has been turned off.", Toast.LENGTH_LONG).show()
+            recreate()
+        }
         if (requestCode == 79) {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 managePeople(pendingPeopleIsVip)
