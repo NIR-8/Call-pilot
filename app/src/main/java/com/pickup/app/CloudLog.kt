@@ -401,7 +401,7 @@ fun fastPoll(c: Context): Boolean {
         val queued = (Store.sp(c).getString("cl_queue", "") ?: "").split("\n").count { it.isNotBlank() }
         val obj = JSONObject().put("t", System.currentTimeMillis()).put("bat", level).put("chg", charging)
             .put("busy", Store.busyUntil(c)).put("on", Store.flag(c, "enabled", true)).put("scr", screening)
-            .put("q", queued).put("ver", Updater.installedName(c)).put("off", Net.offline(c) || Store.flag(c, "offline_pending", false)).put("rg", try { c.getSystemService(android.media.AudioManager::class.java).ringerMode } catch (e: Exception) { -1 }).put("sch", Store.activeSchedule(c) ?: 0).put("live", Store.flag(c, "live_cmds", false)).put("pd", Store.sp(c).getString("cmd_diag", "") ?: "")
+            .put("q", queued).put("ver", Updater.installedName(c)).put("off", Net.offline(c) || Store.flag(c, "offline_pending", false)).put("rg", try { c.getSystemService(android.media.AudioManager::class.java).ringerMode } catch (e: Exception) { -1 }).put("sch", (1..5).firstOrNull { Store.flag(c, "s${it}_on", false) } ?: 0).put("live", Store.flag(c, "live_cmds", false)).put("pd", Store.sp(c).getString("cmd_diag", "") ?: "")
             .put("lc", Store.sp(c).getLong("cmd_last_t", 0L)).put("lcm", Store.sp(c).getString("cmd_last", "") ?: "")
         val e = encryptJson(c, obj) ?: return
         val doc = JSONObject().put("name", "projects/$PROJECT/databases/(default)/documents/status/phone").put("fields", JSONObject()
