@@ -401,7 +401,7 @@ fun fastPoll(c: Context): Boolean {
         val queued = (Store.sp(c).getString("cl_queue", "") ?: "").split("\n").count { it.isNotBlank() }
         val obj = JSONObject().put("t", System.currentTimeMillis()).put("bat", level).put("chg", charging)
             .put("busy", Store.busyUntil(c)).put("on", Store.flag(c, "enabled", true)).put("scr", screening)
-            .put("q", queued).put("ver", Updater.installedName(c)).put("off", Net.offline(c) || Store.flag(c, "offline_pending", false)).put("rg", try { c.getSystemService(android.media.AudioManager::class.java).ringerMode } catch (e: Exception) { -1 }).put("live", Store.flag(c, "live_cmds", false)).put("pd", Store.sp(c).getString("cmd_diag", "") ?: "")
+            .put("q", queued).put("ver", Updater.installedName(c)).put("off", Net.offline(c) || Store.flag(c, "offline_pending", false)).put("rg", try { c.getSystemService(android.media.AudioManager::class.java).ringerMode } catch (e: Exception) { -1 }).put("sch", (1..5).firstOrNull { Store.flag(c, "s${it}_on", false) } ?: 0).put("live", Store.flag(c, "live_cmds", false)).put("pd", Store.sp(c).getString("cmd_diag", "") ?: "")
             .put("lc", Store.sp(c).getLong("cmd_last_t", 0L)).put("lcm", Store.sp(c).getString("cmd_last", "") ?: "")
         val e = encryptJson(c, obj) ?: return
         val doc = JSONObject().put("name", "projects/$PROJECT/databases/(default)/documents/status/phone").put("fields", JSONObject()
@@ -495,6 +495,20 @@ fun fastPoll(c: Context): Boolean {
                 Store.sp(c).edit().putBoolean("offline_pending", true).apply()
                 Store.log(c, "Remote command: going offline")
                 ack(c, sent, "Going offline (switch it back on the phone)")
+            }
+            "schedule" -> {
+                val selected = j.optInt("i", -1)
+                if (selected !in 0..5) {
+                    ack(c, sent, "Schedule refused (unknown selection)")
+                    return true
+                }
+                val edit = Store.sp(c).edit()
+                for (i in 1..5) edit.putBoolean("s${i}_on", i == selected && selected != 0)
+                edit.apply()
+                PickupWidget.refresh(c)
+                val name = if (selected == 0) "No schedule" else Store.scheduleName(c, selected)
+                Store.log(c, "Remote command: schedule set to $name")
+                ack(c, sent, "Schedule set to $name")
             }
             "ringer" -> {
                 val am = c.getSystemService(android.media.AudioManager::class.java)
