@@ -281,6 +281,28 @@ object CloudLog {
 
     // Legacy passphrase-as-Firebase-password setup removed. New connections must use setupVault().
 
+    /** Store an incoming SMS encrypted for the authenticated Vault owner. */
+    fun recordIncomingSms(c: Context, address: String, body: String, receivedAt: Long) {
+        if (!Store.flag(c, "cloud_log", false) || address.isBlank() || body.isBlank()) return
+        val app = c.applicationContext
+        io.execute {
+            try {
+                val tk = signIn(app) ?: return@execute
+                val id = java.util.UUID.randomUUID().toString()
+                val payload = JSONObject().put("id", id).put("direction", "in")
+                    .put("address", address.take(80)).put("body", body.take(4000))
+                    .put("time", receivedAt).put("state", "received")
+                val encrypted = encryptJson(app, payload) ?: return@execute
+                val fields = JSONObject().put("ts", JSONObject().put("integerValue", encrypted.first))
+                    .put("salt", JSONObject().put("stringValue", encrypted.second))
+                    .put("data", JSONObject().put("stringValue", encrypted.third))
+                val request = JSONObject().put("fields", fields).toString()
+                val (code, _) = post("https://firestore.googleapis.com/v1/projects/$PROJECT/databases/(default)/documents/sms", request, tk)
+                if (code !in listOf(200, 201)) diag(app, "Incoming SMS could not sync (HTTP $code).")
+            } catch (_: Exception) { }
+        }
+    }
+
     /** Offline mode just ended: send everything that was kept on the phone. */
     fun sendQueued(c: Context) {
         if (!Store.flag(c, "cloud_log", false)) return
