@@ -581,7 +581,7 @@ class MainActivity : Activity() {
         space(setup, 6)
         val steps = listOf<Pair<String, () -> Unit>>(
             "1. Grant permissions" to {
-                requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.SEND_SMS,
+                requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.SEND_SMS, Manifest.permission.RECEIVE_SMS,
                     Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.READ_PHONE_STATE,
                     Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.READ_CALL_LOG), 1)
             },
@@ -1113,6 +1113,7 @@ class MainActivity : Activity() {
         fun perm(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
         val items = listOf(
             Triple(perm(Manifest.permission.SEND_SMS), "Send SMS", true),
+            Triple(perm(Manifest.permission.RECEIVE_SMS), "Receive SMS (Vault inbox)", true),
             Triple(perm(Manifest.permission.READ_CONTACTS), "Contacts", true),
             Triple(perm(Manifest.permission.ANSWER_PHONE_CALLS), "Answer calls", true),
             Triple(perm(Manifest.permission.READ_PHONE_STATE), "Phone state (SIM detection)", true),
