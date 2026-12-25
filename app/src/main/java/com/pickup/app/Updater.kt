@@ -116,7 +116,7 @@ object Updater {
             val pi = PendingIntent.getActivity(c, 77, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             nm.notify(77, NotificationCompat.Builder(c, CH).setSmallIcon(android.R.drawable.stat_sys_download_done)
-                .setContentTitle("Pickup update available").setContentText((sp.getString("upd_name", "") ?: "") + " - tap to download")
+                .setContentTitle("CallPilot update available").setContentText((sp.getString("upd_name", "") ?: "") + " - tap to download")
                 .setContentIntent(pi).setAutoCancel(true).build())
         } catch (e: Exception) { }
     }
