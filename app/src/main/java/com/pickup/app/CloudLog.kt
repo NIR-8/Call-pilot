@@ -11,6 +11,9 @@ import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.location.Location
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.StatFs
 import android.location.LocationManager
 import android.location.LocationListener
 import android.os.Looper
@@ -497,7 +500,27 @@ fun fastPoll(c: Context): Boolean {
         val lastLon = if (useSavedLocation) savedLon else deviceLocation?.longitude
         val lastLocationTime = if (useSavedLocation) savedLocationTime else (deviceLocation?.time ?: 0L)
         val torchOn = Store.sp(c).getBoolean("remote_torch_on", false)
+        val batteryTempC = bi?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1)?.takeIf { it >= 0 }?.div(10.0) ?: -1.0
+        val networkLabel = try {
+            val cm = c.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+            when {
+                caps == null -> "Offline"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Mobile data"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH) -> "Bluetooth"
+                else -> "Connected"
+            }
+        } catch (_: Exception) { "Unknown" }
+        val storage = try {
+            val fs = StatFs(c.filesDir.absolutePath)
+            val gib = 1024.0 * 1024.0 * 1024.0
+            Pair(fs.availableBytes / gib, fs.totalBytes / gib)
+        } catch (_: Exception) { Pair(-1.0, -1.0) }
         val obj = JSONObject().put("t", System.currentTimeMillis()).put("bat", level).put("chg", charging)
+            .put("tempC", batteryTempC).put("net", networkLabel)
+            .put("freeGb", storage.first).put("totalGb", storage.second)
             .put("busy", Store.busyUntil(c)).put("on", Store.flag(c, "enabled", true)).put("scr", screening)
             .put("q", queued).put("ver", Updater.installedName(c)).put("off", Net.offline(c) || Store.flag(c, "offline_pending", false)).put("rg", try { c.getSystemService(android.media.AudioManager::class.java).ringerMode } catch (e: Exception) { -1 }).put("sch", (1..5).firstOrNull { Store.flag(c, "s${it}_on", false) } ?: 0).put("live", Store.flag(c, "live_cmds", false)).put("pd", Store.sp(c).getString("cmd_diag", "") ?: "")
             .put("locPerm", hasLocationPermission).put("locOn", locationEnabled)
