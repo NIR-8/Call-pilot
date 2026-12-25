@@ -94,19 +94,24 @@ class MainActivity : Activity() {
         val camera = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         val fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         val coarse = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (camera && (fine || coarse)) return
+        val notifications = android.os.Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (camera && (fine || coarse) && notifications) return
         val prefs = Store.sp(this)
         if (prefs.getBoolean("device_control_permission_prompted", false)) return
         prefs.edit().putBoolean("device_control_permission_prompted", true).apply()
         android.app.AlertDialog.Builder(this)
             .setTitle("Enable phone controls")
-            .setMessage("Allow Camera access so the Vault website can switch your phone torch, and Location access when you use Find my device. Location is requested only when you ask for it; it is not continuous tracking.")
+            .setMessage("Allow Camera access so the Vault website can switch your phone torch, Location access when you use Find my device, and Notifications so remote Location settings prompts can reach this phone. Location is requested only when you ask for it; it is not continuous tracking.")
             .setNegativeButton("Not now", null)
             .setPositiveButton("Grant permissions") { _, _ ->
-                requestPermissions(
-                    arrayOf(Manifest.permission.CAMERA, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
-                    80
+                val requested = mutableListOf(
+                    Manifest.permission.CAMERA,
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
                 )
+                if (android.os.Build.VERSION.SDK_INT >= 33) requested.add(Manifest.permission.POST_NOTIFICATIONS)
+                requestPermissions(requested.toTypedArray(), 80)
             }
             .show()
     }
