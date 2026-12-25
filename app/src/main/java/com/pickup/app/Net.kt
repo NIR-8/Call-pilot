@@ -44,7 +44,7 @@ class OfflineTile : TileService() {
         val t = qsTile ?: return
         val off = Net.offline(this)
         t.state = if (off) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        t.label = "Pickup offline"
+        t.label = "CallPilot offline"
         t.subtitle = if (off) "On" else "Off"
         t.updateTile()
     }
