@@ -90,7 +90,7 @@ class MainActivity : Activity() {
     }
 
     /** Ask once, in the foreground, for the two permissions required by remote torch and Find my device. */
-    private fun requestDeviceControlPermissionsIfNeeded() {
+    private fun requestDeviceControlPermissionsIfNeeded(force: Boolean = false) {
         val camera = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         val fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         val coarse = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -98,13 +98,17 @@ class MainActivity : Activity() {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         if (camera && (fine || coarse) && notifications) return
         val prefs = Store.sp(this)
-        if (prefs.getBoolean("device_control_permission_prompted", false)) return
-        prefs.edit().putBoolean("device_control_permission_prompted", true).apply()
+        // The old flow marked the prompt as completed before the user chose anything.
+        // A "Not now" tap or a denied dialog therefore permanently hid the only prompt.
+        if (!force && prefs.getBoolean("device_control_permission_prompted", false)) return
         android.app.AlertDialog.Builder(this)
             .setTitle("Enable phone controls")
-            .setMessage("Allow Camera access so the Vault website can switch your phone torch, Location access when you use Find my device, and Notifications so remote Location settings prompts can reach this phone. Location is requested only when you ask for it; it is not continuous tracking.")
-            .setNegativeButton("Not now", null)
+            .setMessage("Camera permission is needed for the remote torch. Location permission is needed only when you request Find my device. Notifications let the phone show a tap-to-open Location settings prompt. These permissions do not enable continuous tracking.")
+            .setNegativeButton("Not now") { _, _ ->
+                prefs.edit().putBoolean("device_control_permission_prompted", true).apply()
+            }
             .setPositiveButton("Grant permissions") { _, _ ->
+                prefs.edit().putBoolean("device_control_permission_prompted", true).apply()
                 val requested = mutableListOf(
                     Manifest.permission.CAMERA,
                     Manifest.permission.ACCESS_FINE_LOCATION,
@@ -112,6 +116,9 @@ class MainActivity : Activity() {
                 )
                 if (android.os.Build.VERSION.SDK_INT >= 33) requested.add(Manifest.permission.POST_NOTIFICATIONS)
                 requestPermissions(requested.toTypedArray(), 80)
+            }
+            .setNeutralButton("App settings") { _, _ ->
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
             }
             .show()
     }
@@ -629,7 +636,11 @@ class MainActivity : Activity() {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
             })
         steps.forEach { (t, a) -> setup.addView(btn(t, false, a), lp(t = 6)) }
-        setup.addView(tv("If Send SMS stays red: open App settings, tap the three dots, choose Allow restricted settings, then grant again.", 12f, cMuted), lp(t = 10))
+        setup.addView(btn("Grant torch & location permissions") { requestDeviceControlPermissionsIfNeeded(true) }, lp(t = 8))
+        setup.addView(btn("Open CallPilot app permissions") {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }, lp(t = 6))
+        setup.addView(tv("Torch needs Camera permission. Find my device needs Location permission. If Android has permanently denied a permission, open App permissions above and enable it manually. If Send SMS stays red: open App settings, tap the three dots, choose Allow restricted settings, then grant again.", 12f, cMuted), lp(t = 10))
 
         // ---------- central configuration menu ----------
         val configure = card("Configure", "All call behaviour, gestures, announcements and voice preferences")
