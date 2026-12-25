@@ -331,8 +331,17 @@ object CloudLog {
                     .put("salt", JSONObject().put("stringValue", encrypted.second))
                     .put("data", JSONObject().put("stringValue", encrypted.third))
                 val request = JSONObject().put("fields", fields).toString()
-                val (code, _) = post("https://firestore.googleapis.com/v1/projects/$PROJECT/databases/(default)/documents/sms", request, tk)
-                if (code !in listOf(200, 201)) diag(app, "Incoming SMS could not sync (HTTP $code).")
+                val (code, responseBody) = post("https://firestore.googleapis.com/v1/projects/$PROJECT/databases/(default)/documents/sms", request, tk)
+                if (code !in listOf(200, 201)) {
+                    // Keep the Firestore rejection reason (not the SMS payload) so permission
+                    // and schema failures can be diagnosed from the app log.
+                    val detail = try {
+                        val error = JSONObject(responseBody).optJSONObject("error")
+                        listOf(error?.optString("status").orEmpty(), error?.optString("message").orEmpty())
+                            .filter { it.isNotBlank() && it != "null" }.joinToString(": ").take(220)
+                    } catch (_: Exception) { "" }
+                    diag(app, "Incoming SMS could not sync (HTTP $code)" + if (detail.isNotBlank()) ": $detail" else ".")
+                }
             } catch (_: Exception) { }
         }
     }
