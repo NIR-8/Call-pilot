@@ -595,6 +595,8 @@ fun fastPoll(c: Context): Boolean {
         return applied
     }
 
+    fun recordCommandResult(c: Context, sent: Long, what: String) = ack(c, sent, what)
+
     private fun ack(c: Context, sent: Long, what: String) {
         val sp = Store.sp(c)
         try {
@@ -729,10 +731,11 @@ fun fastPoll(c: Context): Boolean {
             }
             "ring_device" -> {
                 try {
-                    val intent = Intent(c, FindDeviceService::class.java).setAction(FindDeviceService.ACTION_START)
+                    val intent = Intent(c, FindDeviceService::class.java)
+                        .setAction(FindDeviceService.ACTION_START)
+                        .putExtra("command_sent", sent)
                     if (android.os.Build.VERSION.SDK_INT >= 26) c.startForegroundService(intent) else c.startService(intent)
-                    Store.log(c, "Remote command: ringing this device")
-                    ack(c, sent, "Find my device: ringtone started for up to 90 seconds; use the phone notification to stop it")
+                    Store.log(c, "Remote command: starting find-device ring")
                 } catch (e: Exception) {
                     ack(c, sent, "Find my device ring failed: " + (e.message ?: "Android refused playback").take(80))
                 }
