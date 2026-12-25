@@ -12,6 +12,8 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.location.Location
 import android.location.LocationManager
+import android.location.LocationListener
+import android.os.Looper
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import android.content.Context
@@ -480,18 +482,25 @@ fun fastPoll(c: Context): Boolean {
             c.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
         val locationManager = c.getSystemService(LocationManager::class.java)
         val locationEnabled = try { locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) || locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) } catch (_: Exception) { false }
-        val lastLocation: Location? = if (hasLocationPermission) try {
+        val deviceLocation: Location? = if (hasLocationPermission) try {
             listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
                 .mapNotNull { provider -> try { locationManager.getLastKnownLocation(provider) } catch (_: Exception) { null } }
                 .maxByOrNull { it.time }
         } catch (_: Exception) { null } else null
+        val savedLocationTime = Store.sp(c).getLong("remote_location_time", 0L)
+        val savedLat = Store.sp(c).getString("remote_location_lat", null)?.toDoubleOrNull()
+        val savedLon = Store.sp(c).getString("remote_location_lon", null)?.toDoubleOrNull()
+        val useSavedLocation = savedLat != null && savedLon != null && savedLocationTime > (deviceLocation?.time ?: 0L)
+        val lastLat = if (useSavedLocation) savedLat else deviceLocation?.latitude
+        val lastLon = if (useSavedLocation) savedLon else deviceLocation?.longitude
+        val lastLocationTime = if (useSavedLocation) savedLocationTime else (deviceLocation?.time ?: 0L)
         val torchOn = Store.sp(c).getBoolean("remote_torch_on", false)
         val obj = JSONObject().put("t", System.currentTimeMillis()).put("bat", level).put("chg", charging)
             .put("busy", Store.busyUntil(c)).put("on", Store.flag(c, "enabled", true)).put("scr", screening)
             .put("q", queued).put("ver", Updater.installedName(c)).put("off", Net.offline(c) || Store.flag(c, "offline_pending", false)).put("rg", try { c.getSystemService(android.media.AudioManager::class.java).ringerMode } catch (e: Exception) { -1 }).put("sch", (1..5).firstOrNull { Store.flag(c, "s${it}_on", false) } ?: 0).put("live", Store.flag(c, "live_cmds", false)).put("pd", Store.sp(c).getString("cmd_diag", "") ?: "")
             .put("locPerm", hasLocationPermission).put("locOn", locationEnabled).put("torch", torchOn)
-            .put("lat", lastLocation?.latitude ?: JSONObject.NULL).put("lon", lastLocation?.longitude ?: JSONObject.NULL)
-            .put("lt", lastLocation?.time ?: 0L)
+            .put("lat", lastLat ?: JSONObject.NULL).put("lon", lastLon ?: JSONObject.NULL)
+            .put("lt", lastLocationTime)
             .put("lc", Store.sp(c).getLong("cmd_last_t", 0L)).put("lcm", Store.sp(c).getString("cmd_last", "") ?: "")
         val e = encryptJson(c, obj) ?: return
         val doc = JSONObject().put("name", "projects/$PROJECT/databases/(default)/documents/status/phone").put("fields", JSONObject()
@@ -550,6 +559,26 @@ fun fastPoll(c: Context): Boolean {
     private fun ack(c: Context, sent: Long, what: String) {
         val sp = Store.sp(c)
         if (sent >= sp.getLong("cmd_last_t", 0L)) sp.edit().putLong("cmd_last_t", sent).putString("cmd_last", what.take(120)).apply()
+    }
+
+    private fun requestFreshLocation(c: Context) {
+        val manager = c.getSystemService(LocationManager::class.java)
+        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+            .filter { provider -> try { manager.isProviderEnabled(provider) } catch (_: Exception) { false } }
+        if (providers.isEmpty()) return
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                Store.sp(c).edit()
+                    .putString("remote_location_lat", location.latitude.toString())
+                    .putString("remote_location_lon", location.longitude.toString())
+                    .putLong("remote_location_time", location.time)
+                    .apply()
+                try { signIn(c)?.let { sendStatus(c, it) } } catch (_: Exception) { }
+            }
+        }
+        for (provider in providers) {
+            try { manager.requestSingleUpdate(provider, listener, Looper.getMainLooper()) } catch (_: Exception) { }
+        }
     }
 
     private fun postLocationSettingsNotice(c: Context, mode: String) {
@@ -646,7 +675,8 @@ fun fastPoll(c: Context): Boolean {
                         val lm = c.getSystemService(LocationManager::class.java)
                         lm.isProviderEnabled(LocationManager.GPS_PROVIDER) || lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
                     } catch (_: Exception) { false }
-                    ack(c, sent, if (enabled) "Location requested; latest available position is being reported" else "Location is off; turn it on in Android settings first")
+                    if (enabled) requestFreshLocation(c)
+                    ack(c, sent, if (enabled) "Fresh location requested; phone will report the position when Android provides a fix" else "Location is off; turn it on in Android settings first")
                 }
             }
             "location_settings" -> {
