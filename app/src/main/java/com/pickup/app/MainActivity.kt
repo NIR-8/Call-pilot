@@ -625,7 +625,7 @@ class MainActivity : Activity() {
             "2. Set as call screening app" to {
                 startActivityForResult(getSystemService(RoleManager::class.java).createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING), 2)
             },
-            "3. Battery: set Pickup to Unrestricted" to {
+            "3. Battery: set CallPilot to Unrestricted" to {
                 try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
                 catch (e: Exception) { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
             },
@@ -654,7 +654,7 @@ class MainActivity : Activity() {
         // ---------- call rules ----------
         val rules = card("Call rules")
         rules.addView(tv("VIPs and coworkers", 14f, cPrimaryDark, true), lp(t = 8))
-        rules.addView(tv("Manage these lists directly in Pickup. Choose people from your contacts; no special Contacts groups or labels are required.", 12f, cMuted), lp(t = 4))
+        rules.addView(tv("Manage these lists directly in CallPilot. Choose people from your contacts; no special Contacts groups or labels are required.", 12f, cMuted), lp(t = 4))
         rules.addView(btn("Manage VIP callers") { managePeople(true) }, lp(t = 8))
         rules.addView(btn("Manage coworkers") { managePeople(false) }, lp(t = 6))
         space(rules, 6)
@@ -682,7 +682,7 @@ class MainActivity : Activity() {
         missed.addView(sw("Reply when I'm already on another call", "reply_busyline", true,
             "Sends a courtesy SMS but leaves call-waiting behavior unchanged"))
         missed.addView(field("I'm already on another call. I'll call you back as soon as I'm free.", "busyline_msg"), lp(t = 2))
-        missed.addView(tv("Requires the Call history permission in Setup. If Android or the phone manufacturer blocks call-log access, Pickup will record that it could not verify the missed call and will not send a duplicate or uncertain SMS.", 12f, cMuted), lp(t = 8))
+        missed.addView(tv("Requires the Call history permission in Setup. If Android or the phone manufacturer blocks call-log access, CallPilot will record that it could not verify the missed call and will not send a duplicate or uncertain SMS.", 12f, cMuted), lp(t = 8))
 
         // ---------- busy ----------
         val busy = card("Busy mode", "Handle every call for a while")
@@ -762,7 +762,7 @@ class MainActivity : Activity() {
         cardHost = col
 
         // ---------- shared OneVault account ----------
-        val cl = card("OneVault connection", "Pickup uses the same Vault account as OneVault for encrypted call logs and remote controls")
+        val cl = card("OneVault connection", "CallPilot uses the same Vault account as OneVault for encrypted call logs and remote controls")
         cl.addView(sw("Send call log to OneVault", "cloud_log", false, "Encrypted call events sync to your Vault account"))
         cl.addView(sw("Instant commands", "live_cmds", false, "Keeps remote call controls responsive") { LiveService.sync(this) })
         val vaultId = EditText(this).apply {
