@@ -306,7 +306,7 @@ class MainActivity : Activity() {
     /** If building the screen ever fails, show the error instead of silently closing. */
     private fun showCrash(e: Throwable) {
         val tvv = TextView(this).apply {
-            text = "Pickup could not draw its screen. Please send a screenshot of this:\n\n" + android.util.Log.getStackTraceString(e)
+            text = "CallPilot could not draw its screen. Please send a screenshot of this:\n\n" + android.util.Log.getStackTraceString(e)
             textSize = 12f; setTextIsSelectable(true); setPadding(dp(16), dp(48), dp(16), dp(16))
         }
         setContentView(ScrollView(this).apply { addView(tvv) })
