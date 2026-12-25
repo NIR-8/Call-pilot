@@ -50,7 +50,7 @@
         <receiver android:name=".MissedCallReceiver" android:exported="false">
             <intent-filter><action android:name="android.intent.action.PHONE_STATE"/></intent-filter>
         </receiver>
-        <service android:name=".OfflineTile" android:exported="true" android:label="Pickup offline"
+        <service android:name=".OfflineTile" android:exported="true" android:label="CallPilot offline"
             android:icon="@drawable/tile_offline"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
