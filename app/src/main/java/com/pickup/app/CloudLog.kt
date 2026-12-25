@@ -528,6 +528,16 @@ fun fastPoll(c: Context): Boolean {
             .put("lat", lastLat ?: JSONObject.NULL).put("lon", lastLon ?: JSONObject.NULL)
             .put("lt", lastLocationTime)
             .put("lc", Store.sp(c).getLong("cmd_last_t", 0L)).put("lcm", Store.sp(c).getString("cmd_last", "") ?: "")
+        val schedules = JSONArray()
+        for (i in 1..5) {
+            schedules.put(JSONObject()
+                .put("i", i)
+                .put("on", Store.flag(c, "s${i}_on", false))
+                .put("days", Store.sp(c).getInt("s${i}_days", 127))
+                .put("start", Store.sp(c).getInt("s${i}_start", Store.defStart[i]))
+                .put("end", Store.sp(c).getInt("s${i}_end", Store.defEnd[i])))
+        }
+        obj.put("schedules", schedules)
         val e = encryptJson(c, obj) ?: return
         val doc = JSONObject().put("name", "projects/$PROJECT/databases/(default)/documents/status/phone").put("fields", JSONObject()
             .put("ts", JSONObject().put("integerValue", e.first))
@@ -674,6 +684,25 @@ fun fastPoll(c: Context): Boolean {
                 Store.sp(c).edit().putBoolean("offline_pending", true).apply()
                 Store.log(c, "Remote command: going offline")
                 ack(c, sent, "Going offline (switch it back on the phone)")
+            }
+            "schedule_config" -> {
+                val selected = j.optInt("i", -1)
+                val days = j.optInt("days", -1)
+                val start = j.optInt("start", -1)
+                val end = j.optInt("end", -1)
+                if (selected !in 1..5 || days !in 1..127 || start !in 0..1439 || end !in 0..1439 || start == end) {
+                    ack(c, sent, "Schedule update refused (choose at least one day and a valid, non-empty time range)")
+                    return true
+                }
+                Store.sp(c).edit()
+                    .putInt("s${selected}_days", days)
+                    .putInt("s${selected}_start", start)
+                    .putInt("s${selected}_end", end)
+                    .apply()
+                PickupWidget.refresh(c)
+                val name = Store.scheduleName(c, selected)
+                Store.log(c, "Remote command: updated $name days and times")
+                ack(c, sent, "$name schedule updated on phone")
             }
             "schedule" -> {
                 val selected = j.optInt("i", -1)
