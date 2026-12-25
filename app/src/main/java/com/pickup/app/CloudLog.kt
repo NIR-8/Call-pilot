@@ -605,6 +605,13 @@ fun fastPoll(c: Context): Boolean {
         val age = System.currentTimeMillis() - sent
         if (age > 30 * 60_000L || age < -10 * 60_000L) { ack(c, sent, "Ignored (too old, or the clocks differ)"); return true }
         when (j.optString("c")) {
+            "app_enabled" -> {
+                val enabled = j.optBoolean("on", true)
+                Store.sp(c).edit().putBoolean("enabled", enabled).apply()
+                val msg = if (enabled) "CallPilot enabled" else "CallPilot disabled"
+                Store.log(c, "Remote command: $msg")
+                ack(c, sent, msg)
+            }
             "busy" -> {
                 val asked = j.optInt("m", 0).coerceIn(5, 720)
                 val left = asked - (maxOf(age, 0L) / 60_000L).toInt()   // time already spent waiting for this phone check-in counts
