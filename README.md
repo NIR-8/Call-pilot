@@ -9,7 +9,7 @@ Android call-screening and voice call assistant.
 
 ## Build
 - Android Studio: open this repository as an Android project and build the `app` debug variant.
-- GitHub Actions: push to `main` or run **Build Pickup APK** manually. The workflow builds the APK, uploads it as an artifact, and publishes a tagged GitHub Release.
+- GitHub Actions: push to `main` or run **Build CallPilot APK** manually. The workflow builds the APK, uploads it as an artifact, and publishes a tagged GitHub Release.
 
 ## App details
 - Package: `com.pickup.app`
