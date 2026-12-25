@@ -85,7 +85,35 @@ class MainActivity : Activity() {
             dashboardBuilt = true
             updateVaultStatusBadge()
             resumeDashboardWork()
+            requestDeviceControlPermissionsIfNeeded()
         } catch (e: Throwable) { showCrash(e) }
+    }
+
+    /** Ask once, in the foreground, for the two permissions required by remote torch and Find my device. */
+    private fun requestDeviceControlPermissionsIfNeeded() {
+        val camera = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        val fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarse = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val notifications = android.os.Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (camera && (fine || coarse) && notifications) return
+        val prefs = Store.sp(this)
+        if (prefs.getBoolean("device_control_permission_prompted", false)) return
+        prefs.edit().putBoolean("device_control_permission_prompted", true).apply()
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Enable phone controls")
+            .setMessage("Allow Camera access so the Vault website can switch your phone torch, Location access when you use Find my device, and Notifications so remote Location settings prompts can reach this phone. Location is requested only when you ask for it; it is not continuous tracking.")
+            .setNegativeButton("Not now", null)
+            .setPositiveButton("Grant permissions") { _, _ ->
+                val requested = mutableListOf(
+                    Manifest.permission.CAMERA,
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+                if (android.os.Build.VERSION.SDK_INT >= 33) requested.add(Manifest.permission.POST_NOTIFICATIONS)
+                requestPermissions(requested.toTypedArray(), 80)
+            }
+            .show()
     }
 
     private fun resumeDashboardWork() {
@@ -1048,7 +1076,10 @@ class MainActivity : Activity() {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) startActivity(Intent(Intent.ACTION_CALL, uri))
             else startActivity(Intent(Intent.ACTION_DIAL, uri))
         }
-        if (requestCode == 1) refreshStatus()
+        if (requestCode == 1 || requestCode == 80) refreshStatus()
+        if (requestCode == 80 && grantResults.any { it != PackageManager.PERMISSION_GRANTED }) {
+            Toast.makeText(this, "Torch and Find my device need the Camera and Location permissions shown in Setup.", Toast.LENGTH_LONG).show()
+        }
         if (requestCode == 78 && (grantResults.isEmpty() || grantResults[0] != PackageManager.PERMISSION_GRANTED)) {
             Store.sp(this).edit().putBoolean("gesture_backtap_answer", false).apply()
             Toast.makeText(this, "Answer permission was not granted. Double-tap answering has been turned off.", Toast.LENGTH_LONG).show()
@@ -1121,6 +1152,8 @@ class MainActivity : Activity() {
             Triple(perm(Manifest.permission.READ_PHONE_STATE), "Phone state (SIM detection)", true),
             Triple(perm(Manifest.permission.READ_CALL_LOG), "Call history (missed-call detection)", true),
             Triple(perm(Manifest.permission.POST_NOTIFICATIONS), "Notifications", true),
+            Triple(perm(Manifest.permission.CAMERA), "Torch control (Camera permission)", true),
+            Triple(perm(Manifest.permission.ACCESS_FINE_LOCATION) || perm(Manifest.permission.ACCESS_COARSE_LOCATION), "Find my device (Location permission)", true),
             Triple(getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_CALL_SCREENING), "Call screening app", true),
             Triple(getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName), "Battery unrestricted", true),
             Triple(Settings.canDrawOverlays(this), "Display over other apps", true))

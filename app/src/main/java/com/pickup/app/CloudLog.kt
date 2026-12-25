@@ -481,6 +481,7 @@ fun fastPoll(c: Context): Boolean {
         val queued = (Store.sp(c).getString("cl_queue", "") ?: "").split("\n").count { it.isNotBlank() }
         val hasLocationPermission = c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
             c.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val hasTorchPermission = c.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         val locationManager = c.getSystemService(LocationManager::class.java)
         val locationEnabled = try { locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) || locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) } catch (_: Exception) { false }
         val deviceLocation: Location? = if (hasLocationPermission) try {
@@ -499,7 +500,8 @@ fun fastPoll(c: Context): Boolean {
         val obj = JSONObject().put("t", System.currentTimeMillis()).put("bat", level).put("chg", charging)
             .put("busy", Store.busyUntil(c)).put("on", Store.flag(c, "enabled", true)).put("scr", screening)
             .put("q", queued).put("ver", Updater.installedName(c)).put("off", Net.offline(c) || Store.flag(c, "offline_pending", false)).put("rg", try { c.getSystemService(android.media.AudioManager::class.java).ringerMode } catch (e: Exception) { -1 }).put("sch", (1..5).firstOrNull { Store.flag(c, "s${it}_on", false) } ?: 0).put("live", Store.flag(c, "live_cmds", false)).put("pd", Store.sp(c).getString("cmd_diag", "") ?: "")
-            .put("locPerm", hasLocationPermission).put("locOn", locationEnabled).put("torch", torchOn)
+            .put("locPerm", hasLocationPermission).put("locOn", locationEnabled)
+            .put("torchPerm", hasTorchPermission).put("torch", torchOn)
             .put("lat", lastLat ?: JSONObject.NULL).put("lon", lastLon ?: JSONObject.NULL)
             .put("lt", lastLocationTime)
             .put("lc", Store.sp(c).getLong("cmd_last_t", 0L)).put("lcm", Store.sp(c).getString("cmd_last", "") ?: "")
@@ -586,9 +588,12 @@ fun fastPoll(c: Context): Boolean {
         }
     }
 
-    private fun postLocationSettingsNotice(c: Context, mode: String) {
+    private fun postLocationSettingsNotice(c: Context, mode: String): Boolean {
         try {
+            if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
             val manager = c.getSystemService(NotificationManager::class.java)
+            if (!manager.areNotificationsEnabled()) return false
             val channel = "callpilot_location_settings"
             if (android.os.Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
                 NotificationChannel(channel, "Location settings requests", NotificationManager.IMPORTANCE_DEFAULT)
@@ -602,7 +607,8 @@ fun fastPoll(c: Context): Boolean {
                 .setContentText("Tap to open Android Location settings, then confirm the change.")
                 .setContentIntent(pending).setAutoCancel(true).build()
             manager.notify(781, notice)
-        } catch (_: Exception) { }
+            return true
+        } catch (_: Exception) { return false }
     }
 
     private fun runCommand(c: Context, j: JSONObject): Boolean {
@@ -693,8 +699,9 @@ fun fastPoll(c: Context): Boolean {
             }
             "location_settings" -> {
                 val mode = if (j.optString("mode") == "off") "off" else "on"
-                postLocationSettingsNotice(c, mode)
-                ack(c, sent, "A notification was sent to open Android Location settings; tap it and confirm")
+                val shown = postLocationSettingsNotice(c, mode)
+                ack(c, sent, if (shown) "Location settings notification sent; tap it and confirm the change"
+                    else "Could not show Location settings prompt: enable CallPilot notifications and open the app")
             }
             "ringer" -> {
                 val am = c.getSystemService(android.media.AudioManager::class.java)
