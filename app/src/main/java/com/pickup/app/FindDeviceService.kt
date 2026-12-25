@@ -32,6 +32,7 @@ class FindDeviceService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val commandSent = intent?.getLongExtra("command_sent", 0L) ?: 0L
         if (intent?.action == ACTION_STOP) {
             stopSelf()
             return START_NOT_STICKY
@@ -66,10 +67,14 @@ class FindDeviceService : Service() {
                 .build()
             ringtone?.play()
             if (ringtone?.isPlaying != true) throw IllegalStateException("Android did not start ringtone playback")
+            if (commandSent > 0L) CloudLog.recordCommandResult(this, commandSent,
+                "Find my device: ringtone started for up to 90 seconds; use the phone notification to stop it")
             handler.removeCallbacks(timeout)
             handler.postDelayed(timeout, MAX_RING_MS)
             return START_NOT_STICKY
         } catch (e: Exception) {
+            if (commandSent > 0L) CloudLog.recordCommandResult(this, commandSent,
+                "Find my device ring failed: " + (e.message ?: "Android refused playback").take(80))
             stopSelf(startId)
             return START_NOT_STICKY
         }
