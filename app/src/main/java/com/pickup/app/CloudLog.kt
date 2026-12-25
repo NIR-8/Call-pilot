@@ -530,6 +530,7 @@ fun fastPoll(c: Context): Boolean {
             .put("lat", lastLat ?: JSONObject.NULL).put("lon", lastLon ?: JSONObject.NULL)
             .put("lt", lastLocationTime)
             .put("lc", Store.sp(c).getLong("cmd_last_t", 0L)).put("lcm", Store.sp(c).getString("cmd_last", "") ?: "")
+            .put("cmdHistory", try { JSONArray(Store.sp(c).getString("cmd_history", "[]") ?: "[]") } catch (_: Exception) { JSONArray() })
         val schedules = JSONArray()
         for (i in 1..5) {
             schedules.put(JSONObject()
@@ -596,6 +597,12 @@ fun fastPoll(c: Context): Boolean {
 
     private fun ack(c: Context, sent: Long, what: String) {
         val sp = Store.sp(c)
+        try {
+            val history = JSONArray(sp.getString("cmd_history", "[]") ?: "[]")
+            history.put(JSONObject().put("t", sent).put("message", what.take(120)))
+            while (history.length() > 20) history.remove(0)
+            sp.edit().putString("cmd_history", history.toString()).apply()
+        } catch (_: Exception) { }
         if (sent >= sp.getLong("cmd_last_t", 0L)) sp.edit().putLong("cmd_last_t", sent).putString("cmd_last", what.take(120)).apply()
     }
 
