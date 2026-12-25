@@ -7,7 +7,7 @@ import android.net.NetworkCapabilities
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 
-/** Offline mode: while on, Pickup makes no internet requests at all (website link, AI, cloud voices, update checks). Calls are still handled and logged. */
+/** Offline mode: while on, CallPilot makes no internet requests at all (website link, AI, cloud voices, update checks). Calls are still handled and logged. */
 object Net {
     fun offline(c: Context): Boolean = Store.flag(c, "offline", false)
 
