@@ -79,7 +79,7 @@ class AssistantService : Service() {
         Notifier.channel(this)
         val n = NotificationCompat.Builder(this, Notifier.CH)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("Pickup is announcing")
+            .setContentTitle("CallPilot is announcing")
             .setContentText("Use the call notification buttons to respond.")
             .setOngoing(true).build()
         try {
