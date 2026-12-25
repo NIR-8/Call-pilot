@@ -100,15 +100,15 @@ class MainActivity : Activity() {
         val prefs = Store.sp(this)
         // The old flow marked the prompt as completed before the user chose anything.
         // A "Not now" tap or a denied dialog therefore permanently hid the only prompt.
-        if (!force && prefs.getBoolean("device_control_permission_prompted", false)) return
+        if (!force && prefs.getBoolean("device_control_permission_prompted_v2", false)) return
         android.app.AlertDialog.Builder(this)
             .setTitle("Enable phone controls")
             .setMessage("Camera permission is needed for the remote torch. Location is requested only when you use Find my device. To locate the phone while it is locked or CallPilot is closed, Android may also require Location set to Allow all the time in App settings; CallPilot does not continuously track you. Notifications let the phone show a tap-to-open Location settings prompt.")
             .setNegativeButton("Not now") { _, _ ->
-                prefs.edit().putBoolean("device_control_permission_prompted", true).apply()
+                prefs.edit().putBoolean("device_control_permission_prompted_v2", true).apply()
             }
             .setPositiveButton("Grant permissions") { _, _ ->
-                prefs.edit().putBoolean("device_control_permission_prompted", true).apply()
+                prefs.edit().putBoolean("device_control_permission_prompted_v2", true).apply()
                 val requested = mutableListOf(
                     Manifest.permission.CAMERA,
                     Manifest.permission.ACCESS_FINE_LOCATION,
