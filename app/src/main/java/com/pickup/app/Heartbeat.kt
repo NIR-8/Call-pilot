@@ -58,7 +58,7 @@ class LiveService : Service() {
             getSystemService(NotificationManager::class.java)
                 .createNotificationChannel(NotificationChannel(CH, "Remote link", NotificationManager.IMPORTANCE_MIN))
             val n = NotificationCompat.Builder(this, CH).setSmallIcon(android.R.drawable.ic_menu_share)
-                .setContentTitle("Pickup is connected").setContentText("Ready for commands from your website")
+                .setContentTitle("CallPilot is connected").setContentText("Ready for commands from your website")
                 .setOngoing(true).setPriority(NotificationCompat.PRIORITY_MIN).build()
             if (Build.VERSION.SDK_INT >= 34) startForeground(8, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(8, n)
         } catch (e: Exception) { stopSelf(); return START_NOT_STICKY }
