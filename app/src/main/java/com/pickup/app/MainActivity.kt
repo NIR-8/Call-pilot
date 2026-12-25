@@ -583,7 +583,9 @@ class MainActivity : Activity() {
             "1. Grant permissions" to {
                 requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.SEND_SMS, Manifest.permission.RECEIVE_SMS,
                     Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.READ_PHONE_STATE,
-                    Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.READ_CALL_LOG), 1)
+                    Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.READ_CALL_LOG,
+                    Manifest.permission.CAMERA, Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION), 1)
             },
             "2. Set as call screening app" to {
                 startActivityForResult(getSystemService(RoleManager::class.java).createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING), 2)
