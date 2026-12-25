@@ -689,6 +689,22 @@ fun fastPoll(c: Context): Boolean {
                 Store.log(c, "Remote command: schedule set to $name")
                 ack(c, sent, "Schedule set to $name")
             }
+            "ring_device" -> {
+                try {
+                    val intent = Intent(c, FindDeviceService::class.java).setAction(FindDeviceService.ACTION_START)
+                    if (android.os.Build.VERSION.SDK_INT >= 26) c.startForegroundService(intent) else c.startService(intent)
+                    Store.log(c, "Remote command: ringing this device")
+                    ack(c, sent, "Find my device: ringtone started for up to 90 seconds; use the phone notification to stop it")
+                } catch (e: Exception) {
+                    ack(c, sent, "Find my device ring failed: " + (e.message ?: "Android refused playback").take(80))
+                }
+            }
+            "stop_ring_device" -> {
+                try {
+                    c.stopService(Intent(c, FindDeviceService::class.java))
+                    ack(c, sent, "Find my device: ringing stopped")
+                } catch (e: Exception) { ack(c, sent, "Could not stop device ringing") }
+            }
             "torch" -> {
                 val enabled = j.optBoolean("on", false)
                 if (c.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
