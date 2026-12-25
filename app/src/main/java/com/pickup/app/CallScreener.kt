@@ -49,7 +49,7 @@ class CallScreener : CallScreeningService() {
         val allow = CallResponse.Builder().build()
         if (details.callDirection != Call.Details.DIRECTION_INCOMING) { respond(details, allow); return }
         if (!Store.flag(this, "enabled", true)) {
-            Store.log(this, "Incoming call ignored: Pickup is switched OFF")
+            Store.log(this, "Incoming call ignored: CallPilot is switched OFF")
             respond(details, allow); return
         }
         val number = details.handle?.schemeSpecificPart ?: "Unknown"

@@ -33,7 +33,7 @@
         </LinearLayout>
         <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="6dp">
             <TextView android:id="@+id/power" android:layout_width="72dp" android:layout_height="28dp" android:gravity="center"
-                android:singleLine="true" android:text="Pickup on" android:textColor="#00796B" android:textSize="11sp" android:background="@drawable/pill_bg"/>
+                android:singleLine="true" android:text="CallPilot on" android:textColor="#00796B" android:textSize="11sp" android:background="@drawable/pill_bg"/>
             <TextView android:id="@+id/offline" android:layout_width="72dp" android:layout_height="28dp" android:layout_marginStart="6dp" android:gravity="center"
                 android:singleLine="true" android:text="Online" android:textColor="#00796B" android:textSize="11sp" android:background="@drawable/pill_bg"/>
         </LinearLayout>

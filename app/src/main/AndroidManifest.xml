@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"/>
     <uses-permission android:name="android.permission.SEND_SMS"/>
     <uses-permission android:name="android.permission.RECEIVE_SMS"/>
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS"/>
@@ -38,6 +39,7 @@
             <intent-filter><action android:name="android.telecom.CallScreeningService"/></intent-filter>
         </service>
         <service android:name=".AssistantService" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
+        <service android:name=".FindDeviceService" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
         <service android:name=".LiveService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Receives remote commands from the owner website"/>
         </service>
@@ -48,7 +50,7 @@
         <receiver android:name=".MissedCallReceiver" android:exported="false">
             <intent-filter><action android:name="android.intent.action.PHONE_STATE"/></intent-filter>
         </receiver>
-        <service android:name=".OfflineTile" android:exported="true" android:label="Pickup offline"
+        <service android:name=".OfflineTile" android:exported="true" android:label="CallPilot offline"
             android:icon="@drawable/tile_offline"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>

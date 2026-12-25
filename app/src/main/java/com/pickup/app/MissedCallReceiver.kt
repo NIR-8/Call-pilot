@@ -46,7 +46,7 @@ class MissedCallReceiver : BroadcastReceiver() {
             .remove("miss_pending_ringer").apply()
 
         if (!Store.flag(context, "enabled", true)) {
-            Store.log(context, "Missed-call auto-reply skipped: Pickup is OFF")
+            Store.log(context, "Missed-call auto-reply skipped: CallPilot is OFF")
             return
         }
         if (context.checkSelfPermission(Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {

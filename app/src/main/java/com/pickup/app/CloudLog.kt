@@ -11,6 +11,9 @@ import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.location.Location
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.StatFs
 import android.location.LocationManager
 import android.location.LocationListener
 import android.os.Looper
@@ -481,6 +484,8 @@ fun fastPoll(c: Context): Boolean {
         val queued = (Store.sp(c).getString("cl_queue", "") ?: "").split("\n").count { it.isNotBlank() }
         val hasLocationPermission = c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
             c.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val hasBackgroundLocationPermission = android.os.Build.VERSION.SDK_INT < 29 ||
+            c.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
         val hasTorchPermission = c.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         val locationManager = c.getSystemService(LocationManager::class.java)
         val locationEnabled = try { locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) || locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) } catch (_: Exception) { false }
@@ -497,14 +502,45 @@ fun fastPoll(c: Context): Boolean {
         val lastLon = if (useSavedLocation) savedLon else deviceLocation?.longitude
         val lastLocationTime = if (useSavedLocation) savedLocationTime else (deviceLocation?.time ?: 0L)
         val torchOn = Store.sp(c).getBoolean("remote_torch_on", false)
+        val batteryTempC = bi?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1)?.takeIf { it >= 0 }?.div(10.0) ?: -1.0
+        val networkLabel = try {
+            val cm = c.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+            when {
+                caps == null -> "Offline"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Mobile data"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH) -> "Bluetooth"
+                else -> "Connected"
+            }
+        } catch (_: Exception) { "Unknown" }
+        val storage = try {
+            val fs = StatFs(c.filesDir.absolutePath)
+            val gib = 1024.0 * 1024.0 * 1024.0
+            Pair(fs.availableBytes / gib, fs.totalBytes / gib)
+        } catch (_: Exception) { Pair(-1.0, -1.0) }
         val obj = JSONObject().put("t", System.currentTimeMillis()).put("bat", level).put("chg", charging)
+            .put("tempC", batteryTempC).put("net", networkLabel)
+            .put("freeGb", storage.first).put("totalGb", storage.second)
             .put("busy", Store.busyUntil(c)).put("on", Store.flag(c, "enabled", true)).put("scr", screening)
             .put("q", queued).put("ver", Updater.installedName(c)).put("off", Net.offline(c) || Store.flag(c, "offline_pending", false)).put("rg", try { c.getSystemService(android.media.AudioManager::class.java).ringerMode } catch (e: Exception) { -1 }).put("sch", (1..5).firstOrNull { Store.flag(c, "s${it}_on", false) } ?: 0).put("live", Store.flag(c, "live_cmds", false)).put("pd", Store.sp(c).getString("cmd_diag", "") ?: "")
-            .put("locPerm", hasLocationPermission).put("locOn", locationEnabled)
+            .put("locPerm", hasLocationPermission).put("locBgPerm", hasBackgroundLocationPermission).put("locOn", locationEnabled)
             .put("torchPerm", hasTorchPermission).put("torch", torchOn)
             .put("lat", lastLat ?: JSONObject.NULL).put("lon", lastLon ?: JSONObject.NULL)
             .put("lt", lastLocationTime)
             .put("lc", Store.sp(c).getLong("cmd_last_t", 0L)).put("lcm", Store.sp(c).getString("cmd_last", "") ?: "")
+            .put("cmdHistory", try { JSONArray(Store.sp(c).getString("cmd_history", "[]") ?: "[]") } catch (_: Exception) { JSONArray() })
+        val schedules = JSONArray()
+        for (i in 1..5) {
+            schedules.put(JSONObject()
+                .put("i", i)
+                .put("on", Store.flag(c, "s${i}_on", false))
+                .put("days", Store.sp(c).getInt("s${i}_days", 127))
+                .put("start", Store.sp(c).getInt("s${i}_start", Store.defStart[i]))
+                .put("end", Store.sp(c).getInt("s${i}_end", Store.defEnd[i])))
+        }
+        obj.put("schedules", schedules)
         val e = encryptJson(c, obj) ?: return
         val doc = JSONObject().put("name", "projects/$PROJECT/databases/(default)/documents/status/phone").put("fields", JSONObject()
             .put("ts", JSONObject().put("integerValue", e.first))
@@ -559,8 +595,16 @@ fun fastPoll(c: Context): Boolean {
         return applied
     }
 
+    fun recordCommandResult(c: Context, sent: Long, what: String) = ack(c, sent, what)
+
     private fun ack(c: Context, sent: Long, what: String) {
         val sp = Store.sp(c)
+        try {
+            val history = JSONArray(sp.getString("cmd_history", "[]") ?: "[]")
+            history.put(JSONObject().put("t", sent).put("message", what.take(120)))
+            while (history.length() > 20) history.remove(0)
+            sp.edit().putString("cmd_history", history.toString()).apply()
+        } catch (_: Exception) { }
         if (sent >= sp.getLong("cmd_last_t", 0L)) sp.edit().putLong("cmd_last_t", sent).putString("cmd_last", what.take(120)).apply()
     }
 
@@ -652,6 +696,25 @@ fun fastPoll(c: Context): Boolean {
                 Store.log(c, "Remote command: going offline")
                 ack(c, sent, "Going offline (switch it back on the phone)")
             }
+            "schedule_config" -> {
+                val selected = j.optInt("i", -1)
+                val days = j.optInt("days", -1)
+                val start = j.optInt("start", -1)
+                val end = j.optInt("end", -1)
+                if (selected !in 1..5 || days !in 1..127 || start !in 0..1439 || end !in 0..1439 || start == end) {
+                    ack(c, sent, "Schedule update refused (choose at least one day and a valid, non-empty time range)")
+                    return true
+                }
+                Store.sp(c).edit()
+                    .putInt("s${selected}_days", days)
+                    .putInt("s${selected}_start", start)
+                    .putInt("s${selected}_end", end)
+                    .apply()
+                PickupWidget.refresh(c)
+                val name = Store.scheduleName(c, selected)
+                Store.log(c, "Remote command: updated $name days and times")
+                ack(c, sent, "$name schedule updated on phone")
+            }
             "schedule" -> {
                 val selected = j.optInt("i", -1)
                 if (selected !in 0..5) {
@@ -665,6 +728,23 @@ fun fastPoll(c: Context): Boolean {
                 val name = if (selected == 0) "No schedule" else Store.scheduleName(c, selected)
                 Store.log(c, "Remote command: schedule set to $name")
                 ack(c, sent, "Schedule set to $name")
+            }
+            "ring_device" -> {
+                try {
+                    val intent = Intent(c, FindDeviceService::class.java)
+                        .setAction(FindDeviceService.ACTION_START)
+                        .putExtra("command_sent", sent)
+                    if (android.os.Build.VERSION.SDK_INT >= 26) c.startForegroundService(intent) else c.startService(intent)
+                    Store.log(c, "Remote command: starting find-device ring")
+                } catch (e: Exception) {
+                    ack(c, sent, "Find my device ring failed: " + (e.message ?: "Android refused playback").take(80))
+                }
+            }
+            "stop_ring_device" -> {
+                try {
+                    c.stopService(Intent(c, FindDeviceService::class.java))
+                    ack(c, sent, "Find my device: ringing stopped")
+                } catch (e: Exception) { ack(c, sent, "Could not stop device ringing") }
             }
             "torch" -> {
                 val enabled = j.optBoolean("on", false)
@@ -687,7 +767,10 @@ fun fastPoll(c: Context): Boolean {
             "location_find" -> {
                 val permitted = c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
                     c.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                val backgroundAllowed = android.os.Build.VERSION.SDK_INT < 29 ||
+                    c.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
                 if (!permitted) ack(c, sent, "Find device unavailable: grant Location permission in CallPilot setup")
+                else if (!backgroundAllowed) ack(c, sent, "Find device needs Location access set to Allow all the time in Android App permissions when the phone is locked or CallPilot is closed")
                 else {
                     val enabled = try {
                         val lm = c.getSystemService(LocationManager::class.java)

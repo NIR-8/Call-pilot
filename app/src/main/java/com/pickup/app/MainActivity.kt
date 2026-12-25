@@ -90,7 +90,7 @@ class MainActivity : Activity() {
     }
 
     /** Ask once, in the foreground, for the two permissions required by remote torch and Find my device. */
-    private fun requestDeviceControlPermissionsIfNeeded() {
+    private fun requestDeviceControlPermissionsIfNeeded(force: Boolean = false) {
         val camera = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         val fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         val coarse = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -98,13 +98,17 @@ class MainActivity : Activity() {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         if (camera && (fine || coarse) && notifications) return
         val prefs = Store.sp(this)
-        if (prefs.getBoolean("device_control_permission_prompted", false)) return
-        prefs.edit().putBoolean("device_control_permission_prompted", true).apply()
+        // The old flow marked the prompt as completed before the user chose anything.
+        // A "Not now" tap or a denied dialog therefore permanently hid the only prompt.
+        if (!force && prefs.getBoolean("device_control_permission_prompted_v2", false)) return
         android.app.AlertDialog.Builder(this)
             .setTitle("Enable phone controls")
-            .setMessage("Allow Camera access so the Vault website can switch your phone torch, Location access when you use Find my device, and Notifications so remote Location settings prompts can reach this phone. Location is requested only when you ask for it; it is not continuous tracking.")
-            .setNegativeButton("Not now", null)
+            .setMessage("Camera permission is needed for the remote torch. Location is requested only when you use Find my device. To locate the phone while it is locked or CallPilot is closed, Android may also require Location set to Allow all the time in App settings; CallPilot does not continuously track you. Notifications let the phone show a tap-to-open Location settings prompt.")
+            .setNegativeButton("Not now") { _, _ ->
+                prefs.edit().putBoolean("device_control_permission_prompted_v2", true).apply()
+            }
             .setPositiveButton("Grant permissions") { _, _ ->
+                prefs.edit().putBoolean("device_control_permission_prompted_v2", true).apply()
                 val requested = mutableListOf(
                     Manifest.permission.CAMERA,
                     Manifest.permission.ACCESS_FINE_LOCATION,
@@ -112,6 +116,9 @@ class MainActivity : Activity() {
                 )
                 if (android.os.Build.VERSION.SDK_INT >= 33) requested.add(Manifest.permission.POST_NOTIFICATIONS)
                 requestPermissions(requested.toTypedArray(), 80)
+            }
+            .setNeutralButton("App settings") { _, _ ->
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
             }
             .show()
     }
@@ -299,7 +306,7 @@ class MainActivity : Activity() {
     /** If building the screen ever fails, show the error instead of silently closing. */
     private fun showCrash(e: Throwable) {
         val tvv = TextView(this).apply {
-            text = "Pickup could not draw its screen. Please send a screenshot of this:\n\n" + android.util.Log.getStackTraceString(e)
+            text = "CallPilot could not draw its screen. Please send a screenshot of this:\n\n" + android.util.Log.getStackTraceString(e)
             textSize = 12f; setTextIsSelectable(true); setPadding(dp(16), dp(48), dp(16), dp(16))
         }
         setContentView(ScrollView(this).apply { addView(tvv) })
@@ -516,7 +523,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL; background = shape(cPrimary, 16)
             setPadding(dp(18), dp(14), dp(18), dp(12))
         }
-        header.addView(tv("Pickup", 24f, Color.WHITE, true))
+        header.addView(tv("CallPilot", 24f, Color.WHITE, true))
         val vaultRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(10),dp(6),dp(10),dp(6));background=shape(Color.parseColor("#176B61"),20) }
         vaultStatusDot=tv("●",12f,Color.parseColor("#B8E2C7"),true)
         vaultStatusLabel=tv("Vault not connected",12f,Color.WHITE,true).apply { setPadding(dp(7),0,0,0) }
@@ -524,7 +531,7 @@ class MainActivity : Activity() {
         header.addView(vaultRow,lp(w=ViewGroup.LayoutParams.WRAP_CONTENT,t=8))
         readyPill = tv("", 12f, Color.WHITE, true).apply { setPadding(dp(10), dp(4), dp(10), dp(4)) }
         header.addView(readyPill, lp(w = ViewGroup.LayoutParams.WRAP_CONTENT, t = 10))
-        val master = sw("Pickup is ON", "enabled", true, "Turn off to let every call ring normally")
+        val master = sw("CallPilot is ON", "enabled", true, "Turn off to let every call ring normally")
         ((master as LinearLayout).getChildAt(0) as LinearLayout).let {
             (it.getChildAt(0) as TextView).setTextColor(Color.WHITE); (it.getChildAt(1) as TextView).setTextColor(Color.parseColor("#B2DFDB"))
         }
@@ -577,7 +584,7 @@ class MainActivity : Activity() {
             val netOff = Net.offline(this)
             val schEnd = if (curSch != null) Store.scheduleEnd(this, curSch) else 0L
             when {
-                !pOn -> { dashHead.text = "Pickup is OFF"; dashHead.setTextColor(cBad); dashSub.text = "Every call rings normally" }
+                !pOn -> { dashHead.text = "CallPilot is OFF"; dashHead.setTextColor(cBad); dashSub.text = "Every call rings normally" }
                 busyOn -> { dashHead.text = "Busy mode is ON"; dashHead.setTextColor(cPrimaryDark); dashSub.text = "Handling all calls until ${clock(bu)}  (${timeLeft(bu)})" }
                 curSch != null -> { dashHead.text = Store.scheduleName(this, curSch) + " is ON"; dashHead.setTextColor(cPrimaryDark); dashSub.text = "Auto-handling calls until ${clock(schEnd)}  (${timeLeft(schEnd)})" }
                 else -> { dashHead.text = "Listening for calls"; dashHead.setTextColor(cPrimaryDark); dashSub.text = "Asking you by voice on every call" }
@@ -618,7 +625,7 @@ class MainActivity : Activity() {
             "2. Set as call screening app" to {
                 startActivityForResult(getSystemService(RoleManager::class.java).createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING), 2)
             },
-            "3. Battery: set Pickup to Unrestricted" to {
+            "3. Battery: set CallPilot to Unrestricted" to {
                 try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
                 catch (e: Exception) { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
             },
@@ -629,7 +636,15 @@ class MainActivity : Activity() {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
             })
         steps.forEach { (t, a) -> setup.addView(btn(t, false, a), lp(t = 6)) }
-        setup.addView(tv("If Send SMS stays red: open App settings, tap the three dots, choose Allow restricted settings, then grant again.", 12f, cMuted), lp(t = 10))
+        setup.addView(btn("Grant torch & location permissions") { requestDeviceControlPermissionsIfNeeded(true) }, lp(t = 8))
+        setup.addView(btn("Open CallPilot app permissions") {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }, lp(t = 6))
+        setup.addView(btn("Allow location when phone is locked (optional)") {
+            Toast.makeText(this, "In App permissions → Location, choose Allow all the time if Android offers it. Find my device still requests a one-time fix only.", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }, lp(t = 6))
+        setup.addView(tv("Torch needs Camera permission. Find my device needs Location permission. Remote location while the app is closed may additionally need Allow all the time. CallPilot requests location only when you use Find my device; it does not continuously track. If Android has permanently denied a permission, open App permissions above and enable it manually. If Send SMS stays red: open App settings, tap the three dots, choose Allow restricted settings, then grant again.", 12f, cMuted), lp(t = 10))
 
         // ---------- central configuration menu ----------
         val configure = card("Configure", "All call behaviour, gestures, announcements and voice preferences")
@@ -639,7 +654,7 @@ class MainActivity : Activity() {
         // ---------- call rules ----------
         val rules = card("Call rules")
         rules.addView(tv("VIPs and coworkers", 14f, cPrimaryDark, true), lp(t = 8))
-        rules.addView(tv("Manage these lists directly in Pickup. Choose people from your contacts; no special Contacts groups or labels are required.", 12f, cMuted), lp(t = 4))
+        rules.addView(tv("Manage these lists directly in CallPilot. Choose people from your contacts; no special Contacts groups or labels are required.", 12f, cMuted), lp(t = 4))
         rules.addView(btn("Manage VIP callers") { managePeople(true) }, lp(t = 8))
         rules.addView(btn("Manage coworkers") { managePeople(false) }, lp(t = 6))
         space(rules, 6)
@@ -667,7 +682,7 @@ class MainActivity : Activity() {
         missed.addView(sw("Reply when I'm already on another call", "reply_busyline", true,
             "Sends a courtesy SMS but leaves call-waiting behavior unchanged"))
         missed.addView(field("I'm already on another call. I'll call you back as soon as I'm free.", "busyline_msg"), lp(t = 2))
-        missed.addView(tv("Requires the Call history permission in Setup. If Android or the phone manufacturer blocks call-log access, Pickup will record that it could not verify the missed call and will not send a duplicate or uncertain SMS.", 12f, cMuted), lp(t = 8))
+        missed.addView(tv("Requires the Call history permission in Setup. If Android or the phone manufacturer blocks call-log access, CallPilot will record that it could not verify the missed call and will not send a duplicate or uncertain SMS.", 12f, cMuted), lp(t = 8))
 
         // ---------- busy ----------
         val busy = card("Busy mode", "Handle every call for a while")
@@ -747,7 +762,7 @@ class MainActivity : Activity() {
         cardHost = col
 
         // ---------- shared OneVault account ----------
-        val cl = card("OneVault connection", "Pickup uses the same Vault account as OneVault for encrypted call logs and remote controls")
+        val cl = card("OneVault connection", "CallPilot uses the same Vault account as OneVault for encrypted call logs and remote controls")
         cl.addView(sw("Send call log to OneVault", "cloud_log", false, "Encrypted call events sync to your Vault account"))
         cl.addView(sw("Instant commands", "live_cmds", false, "Keeps remote call controls responsive") { LiveService.sync(this) })
         val vaultId = EditText(this).apply {
