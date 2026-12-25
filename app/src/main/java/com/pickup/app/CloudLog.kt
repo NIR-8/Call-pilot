@@ -21,6 +21,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.provider.ContactsContract
 import android.os.BatteryManager
+import android.os.Bundle
 import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
@@ -575,6 +576,10 @@ fun fastPoll(c: Context): Boolean {
                     .apply()
                 try { signIn(c)?.let { sendStatus(c, it) } } catch (_: Exception) { }
             }
+            override fun onProviderEnabled(provider: String) { }
+            override fun onProviderDisabled(provider: String) { }
+            @Suppress("DEPRECATION")
+            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) { }
         }
         for (provider in providers) {
             try { manager.requestSingleUpdate(provider, listener, Looper.getMainLooper()) } catch (_: Exception) { }
