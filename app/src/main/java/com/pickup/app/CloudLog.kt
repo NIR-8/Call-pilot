@@ -3,6 +3,17 @@ package com.pickup.app
 import java.util.concurrent.Executors
 
 import android.app.role.RoleManager
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.pm.PackageManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.location.Location
+import android.location.LocationManager
+import android.provider.Settings
+import androidx.core.app.NotificationCompat
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -465,9 +476,22 @@ fun fastPoll(c: Context): Boolean {
         val charging = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL
         val screening = try { c.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_CALL_SCREENING) } catch (e: Exception) { false }
         val queued = (Store.sp(c).getString("cl_queue", "") ?: "").split("\n").count { it.isNotBlank() }
+        val hasLocationPermission = c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            c.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val locationManager = c.getSystemService(LocationManager::class.java)
+        val locationEnabled = try { locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) || locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) } catch (_: Exception) { false }
+        val lastLocation: Location? = if (hasLocationPermission) try {
+            listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
+                .mapNotNull { provider -> try { locationManager.getLastKnownLocation(provider) } catch (_: Exception) { null } }
+                .maxByOrNull { it.time }
+        } catch (_: Exception) { null } else null
+        val torchOn = Store.sp(c).getBoolean("remote_torch_on", false)
         val obj = JSONObject().put("t", System.currentTimeMillis()).put("bat", level).put("chg", charging)
             .put("busy", Store.busyUntil(c)).put("on", Store.flag(c, "enabled", true)).put("scr", screening)
             .put("q", queued).put("ver", Updater.installedName(c)).put("off", Net.offline(c) || Store.flag(c, "offline_pending", false)).put("rg", try { c.getSystemService(android.media.AudioManager::class.java).ringerMode } catch (e: Exception) { -1 }).put("sch", (1..5).firstOrNull { Store.flag(c, "s${it}_on", false) } ?: 0).put("live", Store.flag(c, "live_cmds", false)).put("pd", Store.sp(c).getString("cmd_diag", "") ?: "")
+            .put("locPerm", hasLocationPermission).put("locOn", locationEnabled).put("torch", torchOn)
+            .put("lat", lastLocation?.latitude ?: JSONObject.NULL).put("lon", lastLocation?.longitude ?: JSONObject.NULL)
+            .put("lt", lastLocation?.time ?: 0L)
             .put("lc", Store.sp(c).getLong("cmd_last_t", 0L)).put("lcm", Store.sp(c).getString("cmd_last", "") ?: "")
         val e = encryptJson(c, obj) ?: return
         val doc = JSONObject().put("name", "projects/$PROJECT/databases/(default)/documents/status/phone").put("fields", JSONObject()
@@ -528,6 +552,25 @@ fun fastPoll(c: Context): Boolean {
         if (sent >= sp.getLong("cmd_last_t", 0L)) sp.edit().putLong("cmd_last_t", sent).putString("cmd_last", what.take(120)).apply()
     }
 
+    private fun postLocationSettingsNotice(c: Context, mode: String) {
+        try {
+            val manager = c.getSystemService(NotificationManager::class.java)
+            val channel = "callpilot_location_settings"
+            if (android.os.Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
+                NotificationChannel(channel, "Location settings requests", NotificationManager.IMPORTANCE_DEFAULT)
+            )
+            val title = if (mode == "on") "Turn on device location" else "Turn off device location"
+            val intent = Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val pending = PendingIntent.getActivity(c, 781, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val notice = NotificationCompat.Builder(c, channel)
+                .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+                .setContentTitle(title)
+                .setContentText("Tap to open Android Location settings, then confirm the change.")
+                .setContentIntent(pending).setAutoCancel(true).build()
+            manager.notify(781, notice)
+        } catch (_: Exception) { }
+    }
+
     private fun runCommand(c: Context, j: JSONObject): Boolean {
         val sent = j.optLong("t", 0L)
         val age = System.currentTimeMillis() - sent
@@ -575,6 +618,41 @@ fun fastPoll(c: Context): Boolean {
                 val name = if (selected == 0) "No schedule" else Store.scheduleName(c, selected)
                 Store.log(c, "Remote command: schedule set to $name")
                 ack(c, sent, "Schedule set to $name")
+            }
+            "torch" -> {
+                val enabled = j.optBoolean("on", false)
+                if (c.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                    ack(c, sent, "Torch unavailable: grant Camera permission in CallPilot setup")
+                    return true
+                }
+                try {
+                    val manager = c.getSystemService(CameraManager::class.java)
+                    val cameraId = manager.cameraIdList.firstOrNull { id ->
+                        manager.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                    } ?: throw IllegalStateException("No flash unit")
+                    manager.setTorchMode(cameraId, enabled)
+                    Store.sp(c).edit().putBoolean("remote_torch_on", enabled).apply()
+                    val msg = if (enabled) "Torch turned on" else "Torch turned off"
+                    Store.log(c, "Remote command: $msg")
+                    ack(c, sent, msg)
+                } catch (e: Exception) { ack(c, sent, "Torch change failed: " + (e.message ?: "device refused the request").take(90)) }
+            }
+            "location_find" -> {
+                val permitted = c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                    c.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                if (!permitted) ack(c, sent, "Find device unavailable: grant Location permission in CallPilot setup")
+                else {
+                    val enabled = try {
+                        val lm = c.getSystemService(LocationManager::class.java)
+                        lm.isProviderEnabled(LocationManager.GPS_PROVIDER) || lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+                    } catch (_: Exception) { false }
+                    ack(c, sent, if (enabled) "Location requested; latest available position is being reported" else "Location is off; turn it on in Android settings first")
+                }
+            }
+            "location_settings" -> {
+                val mode = if (j.optString("mode") == "off") "off" else "on"
+                postLocationSettingsNotice(c, mode)
+                ack(c, sent, "A notification was sent to open Android Location settings; tap it and confirm")
             }
             "ringer" -> {
                 val am = c.getSystemService(android.media.AudioManager::class.java)
