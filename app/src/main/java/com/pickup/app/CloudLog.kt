@@ -484,6 +484,8 @@ fun fastPoll(c: Context): Boolean {
         val queued = (Store.sp(c).getString("cl_queue", "") ?: "").split("\n").count { it.isNotBlank() }
         val hasLocationPermission = c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
             c.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val hasBackgroundLocationPermission = android.os.Build.VERSION.SDK_INT < 29 ||
+            c.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
         val hasTorchPermission = c.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         val locationManager = c.getSystemService(LocationManager::class.java)
         val locationEnabled = try { locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) || locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) } catch (_: Exception) { false }
@@ -523,7 +525,7 @@ fun fastPoll(c: Context): Boolean {
             .put("freeGb", storage.first).put("totalGb", storage.second)
             .put("busy", Store.busyUntil(c)).put("on", Store.flag(c, "enabled", true)).put("scr", screening)
             .put("q", queued).put("ver", Updater.installedName(c)).put("off", Net.offline(c) || Store.flag(c, "offline_pending", false)).put("rg", try { c.getSystemService(android.media.AudioManager::class.java).ringerMode } catch (e: Exception) { -1 }).put("sch", (1..5).firstOrNull { Store.flag(c, "s${it}_on", false) } ?: 0).put("live", Store.flag(c, "live_cmds", false)).put("pd", Store.sp(c).getString("cmd_diag", "") ?: "")
-            .put("locPerm", hasLocationPermission).put("locOn", locationEnabled)
+            .put("locPerm", hasLocationPermission).put("locBgPerm", hasBackgroundLocationPermission).put("locOn", locationEnabled)
             .put("torchPerm", hasTorchPermission).put("torch", torchOn)
             .put("lat", lastLat ?: JSONObject.NULL).put("lon", lastLon ?: JSONObject.NULL)
             .put("lt", lastLocationTime)
@@ -755,7 +757,10 @@ fun fastPoll(c: Context): Boolean {
             "location_find" -> {
                 val permitted = c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
                     c.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                val backgroundAllowed = android.os.Build.VERSION.SDK_INT < 29 ||
+                    c.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
                 if (!permitted) ack(c, sent, "Find device unavailable: grant Location permission in CallPilot setup")
+                else if (!backgroundAllowed) ack(c, sent, "Find device needs Location access set to Allow all the time in Android App permissions when the phone is locked or CallPilot is closed")
                 else {
                     val enabled = try {
                         val lm = c.getSystemService(LocationManager::class.java)
