@@ -523,7 +523,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL; background = shape(cPrimary, 16)
             setPadding(dp(18), dp(14), dp(18), dp(12))
         }
-        header.addView(tv("Pickup", 24f, Color.WHITE, true))
+        header.addView(tv("CallPilot", 24f, Color.WHITE, true))
         val vaultRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(10),dp(6),dp(10),dp(6));background=shape(Color.parseColor("#176B61"),20) }
         vaultStatusDot=tv("●",12f,Color.parseColor("#B8E2C7"),true)
         vaultStatusLabel=tv("Vault not connected",12f,Color.WHITE,true).apply { setPadding(dp(7),0,0,0) }
@@ -531,7 +531,7 @@ class MainActivity : Activity() {
         header.addView(vaultRow,lp(w=ViewGroup.LayoutParams.WRAP_CONTENT,t=8))
         readyPill = tv("", 12f, Color.WHITE, true).apply { setPadding(dp(10), dp(4), dp(10), dp(4)) }
         header.addView(readyPill, lp(w = ViewGroup.LayoutParams.WRAP_CONTENT, t = 10))
-        val master = sw("Pickup is ON", "enabled", true, "Turn off to let every call ring normally")
+        val master = sw("CallPilot is ON", "enabled", true, "Turn off to let every call ring normally")
         ((master as LinearLayout).getChildAt(0) as LinearLayout).let {
             (it.getChildAt(0) as TextView).setTextColor(Color.WHITE); (it.getChildAt(1) as TextView).setTextColor(Color.parseColor("#B2DFDB"))
         }
@@ -584,7 +584,7 @@ class MainActivity : Activity() {
             val netOff = Net.offline(this)
             val schEnd = if (curSch != null) Store.scheduleEnd(this, curSch) else 0L
             when {
-                !pOn -> { dashHead.text = "Pickup is OFF"; dashHead.setTextColor(cBad); dashSub.text = "Every call rings normally" }
+                !pOn -> { dashHead.text = "CallPilot is OFF"; dashHead.setTextColor(cBad); dashSub.text = "Every call rings normally" }
                 busyOn -> { dashHead.text = "Busy mode is ON"; dashHead.setTextColor(cPrimaryDark); dashSub.text = "Handling all calls until ${clock(bu)}  (${timeLeft(bu)})" }
                 curSch != null -> { dashHead.text = Store.scheduleName(this, curSch) + " is ON"; dashHead.setTextColor(cPrimaryDark); dashSub.text = "Auto-handling calls until ${clock(schEnd)}  (${timeLeft(schEnd)})" }
                 else -> { dashHead.text = "Listening for calls"; dashHead.setTextColor(cPrimaryDark); dashSub.text = "Asking you by voice on every call" }
