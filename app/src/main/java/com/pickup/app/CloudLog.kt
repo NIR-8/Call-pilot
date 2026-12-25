@@ -574,7 +574,7 @@ fun fastPoll(c: Context): Boolean {
                     .putString("remote_location_lon", location.longitude.toString())
                     .putLong("remote_location_time", location.time)
                     .apply()
-                try { signIn(c)?.let { sendStatus(c, it) } } catch (_: Exception) { }
+                io.execute { try { signIn(c)?.let { sendStatus(c, it) } } catch (_: Exception) { } }
             }
             override fun onProviderEnabled(provider: String) { }
             override fun onProviderDisabled(provider: String) { }
