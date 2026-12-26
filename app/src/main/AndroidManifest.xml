@@ -29,11 +29,22 @@
     </queries>
     <application android:allowBackup="false" android:label="CallPilot" android:icon="@drawable/ic_pickup_launcher" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
+            <intent-filter><action android:name="android.intent.action.SENDTO"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="sms"/><data android:scheme="smsto"/><data android:scheme="mms"/><data android:scheme="mmsto"/></intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <activity android:name=".SmsAppActivity" android:exported="true" android:label="Messages">
+            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
+            <intent-filter><action android:name="android.intent.action.SENDTO"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="sms"/><data android:scheme="smsto"/><data android:scheme="mms"/><data android:scheme="mmsto"/></intent-filter>
+        </activity>
+        <service android:name=".RespondViaMessageService" android:exported="true" android:permission="android.permission.SEND_RESPOND_VIA_MESSAGE">
+            <intent-filter><action android:name="android.intent.action.RESPOND_VIA_MESSAGE"/><category android:name="android.intent.category.DEFAULT"/><data android:scheme="sms"/><data android:scheme="smsto"/></intent-filter>
+        </service>
+        <receiver android:name=".MmsDeliveryReceiver" android:exported="true" android:permission="android.permission.BROADCAST_WAP_PUSH">
+            <intent-filter><action android:name="android.provider.Telephony.WAP_PUSH_DELIVER"/><data android:mimeType="application/vnd.wap.mms-message"/></intent-filter>
+        </receiver>
         <service android:name=".CallScreener" android:exported="true"
             android:permission="android.permission.BIND_SCREENING_SERVICE">
             <intent-filter><action android:name="android.telecom.CallScreeningService"/></intent-filter>
@@ -46,6 +57,7 @@
         <receiver android:name=".ActionReceiver" android:exported="false"/>
         <receiver android:name=".SmsReceiver" android:exported="true" android:permission="android.permission.BROADCAST_SMS">
             <intent-filter android:priority="500"><action android:name="android.provider.Telephony.SMS_RECEIVED"/></intent-filter>
+            <intent-filter android:priority="500"><action android:name="android.provider.Telephony.SMS_DELIVER"/></intent-filter>
         </receiver>
         <receiver android:name=".MissedCallReceiver" android:exported="false">
             <intent-filter><action android:name="android.intent.action.PHONE_STATE"/></intent-filter>
