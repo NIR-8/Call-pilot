@@ -864,6 +864,12 @@ class MainActivity : Activity() {
         vc.addView(tv("Playback", 13f, cMuted), lp(t = 12))
         val playbackModes = listOf("Off — voice only", "Selected ringtone", "Random ringtone each call")
         vc.addView(spinner(playbackModes, sp.getInt("announcement_music_mode", 0).coerceIn(0, 2)) { sp.edit().putInt("announcement_music_mode", it).apply() }, lp(t = 4))
+        val availableTracks = AnnouncementMusic.tracks(this)
+        vc.addView(tv("Selected audio", 12f, cMuted), lp(t = 8))
+        vc.addView(spinner(if (availableTracks.isEmpty()) listOf("No audio imported") else availableTracks.map { it.second },
+            availableTracks.indexOfFirst { it.first.toString() == sp.getString("announcement_music_selected", "") }.coerceAtLeast(0)) {
+            if (availableTracks.isNotEmpty()) AnnouncementMusic.select(this, availableTracks[it].first)
+        }, lp(t = 4))
         vc.addView(tv("Choose Selected ringtone or Random ringtone each call to play imported audio alongside the spoken announcement.", 12f, cMuted), lp(t = 5))
         vc.addView(btn("Preview selected / random audio") {
             val track = AnnouncementMusic.choose(this)
