@@ -230,10 +230,10 @@ class AssistantService : Service() {
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             m.setDataSource(f.absolutePath)
             m.setOnCompletionListener { f.delete(); releaseAnnouncementAudioFocus(); stopSelf() }
-            m.setOnErrorListener { _, _, _ -> f.delete(); speakTts(text); true }
+            m.setOnErrorListener { _, _, _ -> f.delete(); releaseAnnouncementAudioFocus(); speakTts(text); true }
             m.setOnPreparedListener { it.start() }
             m.prepareAsync()
-        } catch (e: Exception) { f.delete(); speakTts(text) }
+        } catch (e: Exception) { f.delete(); releaseAnnouncementAudioFocus(); speakTts(text) }
     }
 
     private fun speakTts(text: String) {
