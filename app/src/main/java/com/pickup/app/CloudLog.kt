@@ -312,7 +312,7 @@ object CloudLog {
                 null, null, "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} COLLATE NOCASE ASC")?.use { cur ->
                 val ni = cur.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
                 val pi = cur.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                while (cur.moveToNext() && rows.length() < 2500) {
+                while (cur.moveToNext() && rows.length() < 1500) {
                     val name = cur.getString(ni).orEmpty().trim().take(120)
                     val number = cur.getString(pi).orEmpty().trim().take(80)
                     val key = number.filter { it.isDigit() }
@@ -321,6 +321,12 @@ object CloudLog {
             }
             val payload = JSONObject().put("time", now).put("contacts", rows)
             val encrypted = encryptJson(c, payload) ?: return
+            // Firestore's document limit is 1 MiB. Keep the encrypted snapshot
+            // below the 700 KB rule cap so large address books never cause a 403.
+            if (encrypted.third.length > 700000) {
+                diag(c, "Encrypted contact sync skipped: snapshot exceeds the safe 700 KB limit.")
+                return
+            }
             val document = JSONObject().put("name", "projects/$PROJECT/databases/(default)/documents/contacts/phone")
                 .put("fields", JSONObject()
                     .put("ts", JSONObject().put("integerValue", encrypted.first))
