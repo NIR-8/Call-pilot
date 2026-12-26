@@ -7,6 +7,9 @@ import android.content.Intent
 import android.os.Bundle
 import android.provider.Telephony
 import android.telephony.SmsManager
+import android.telephony.SubscriptionManager
+import android.Manifest
+import android.content.pm.PackageManager
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.*
@@ -76,6 +79,20 @@ class SmsAppActivity : Activity() {
         } catch (_: SecurityException) { Toast.makeText(this, "SMS access is not available.", Toast.LENGTH_LONG).show() }
         return out
     }
+    private fun sendMessage(dest: String, text: String, subscriptionId: Int, dialog: android.app.AlertDialog) {
+        try {
+            val manager = if (android.os.Build.VERSION.SDK_INT >= 31 && subscriptionId >= 0)
+                getSystemService(SmsManager::class.java).createForSubscriptionId(subscriptionId)
+            else if (subscriptionId >= 0) SmsManager.getSmsManagerForSubscriptionId(subscriptionId)
+            else SmsManager.getDefault()
+            val parts = manager.divideMessage(text)
+            if (parts.size > 1) manager.sendMultipartTextMessage(dest, null, parts, null, null)
+            else manager.sendTextMessage(dest, null, text, null, null)
+            val values = ContentValues().apply { put(Telephony.Sms.ADDRESS,dest); put(Telephony.Sms.BODY,text); put(Telephony.Sms.DATE,System.currentTimeMillis()); put(Telephony.Sms.TYPE,Telephony.Sms.MESSAGE_TYPE_SENT); put(Telephony.Sms.READ,1) }
+            contentResolver.insert(Telephony.Sms.Sent.CONTENT_URI, values)
+            dialog.dismiss(); threadAddress = dest; render()
+        } catch (e: Exception) { Toast.makeText(this, "Message could not be sent: ${e.message}", Toast.LENGTH_LONG).show() }
+    }
     private fun compose(address: String? = null) {
         val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),0) }
         val to=EditText(this).apply { hint="Phone number"; setSingleLine(true); setText(address.orEmpty()) }
@@ -86,13 +103,20 @@ class SmsAppActivity : Activity() {
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                     val dest=to.text.toString().trim(); val text=body.text.toString()
                     if(dest.isBlank() || text.isBlank()) { Toast.makeText(this,"Enter a number and message.",Toast.LENGTH_SHORT).show(); return@setOnClickListener }
-                    try {
-                        val manager=if(android.os.Build.VERSION.SDK_INT>=31) getSystemService(SmsManager::class.java) else SmsManager.getDefault()
-                        manager.sendTextMessage(dest,null,text,null,null)
-                        val values=ContentValues().apply { put(Telephony.Sms.ADDRESS,dest); put(Telephony.Sms.BODY,text); put(Telephony.Sms.DATE,System.currentTimeMillis()); put(Telephony.Sms.TYPE,Telephony.Sms.MESSAGE_TYPE_SENT); put(Telephony.Sms.READ,1) }
-                        contentResolver.insert(Telephony.Sms.Sent.CONTENT_URI,values)
-                        dialog.dismiss(); threadAddress=dest; render()
-                    } catch(e: Exception) { Toast.makeText(this,"Message could not be sent: ${e.message}",Toast.LENGTH_LONG).show() }
+                    val subscriptions = try {
+                        if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED)
+                            getSystemService(SubscriptionManager::class.java).activeSubscriptionInfoList.orEmpty()
+                        else emptyList()
+                    } catch (_: Exception) { emptyList() }
+                    if (subscriptions.size > 1) {
+                        AlertDialog.Builder(this).setTitle("Send using SIM")
+                            .setItems(subscriptions.map { it.displayName.toString() }.toTypedArray()) { _, which ->
+                                sendMessage(dest, text, subscriptions[which].subscriptionId, dialog)
+                            }.setNegativeButton("Cancel", null).show()
+                    } else {
+                        val subId = subscriptions.firstOrNull()?.subscriptionId ?: SubscriptionManager.getDefaultSmsSubscriptionId()
+                        sendMessage(dest, text, subId, dialog)
+                    }
                 }
             }
     }
