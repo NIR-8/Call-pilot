@@ -26,50 +26,41 @@ object Updater {
     /** True when the once-a-day background look is due and the internet may be used. */
     fun due(c: Context): Boolean = Net.usable(c) && System.currentTimeMillis() - Store.sp(c).getLong("upd_checked", 0L) >= 24 * 3600_000L
 
-    /** Prefer the public signed-APK feed; retain GitHub Releases as a migration fallback. */
+    /** Read the latest signed APK directly from GitHub Releases. */
     private fun fetch(c: Context): Boolean {
         val sp = Store.sp(c)
-        val fromFeed = try {
-            val con = URL("https://nir8-releases.tvk-manojkumar.workers.dev/call-pilot/latest.json").openConnection() as HttpURLConnection
-            try {
-                con.connectTimeout = 12000; con.readTimeout = 12000
-                if (con.responseCode != 200) throw IllegalStateException("Feed HTTP " + con.responseCode)
-                val j = JSONObject(con.inputStream.bufferedReader().use { it.readText() })
-                if (j.optString("app") != "call-pilot") throw IllegalStateException("wrong app feed")
-                val code = j.optLong("versionCode", 0L)
-                val version = j.optString("version")
-                val apk = j.optString("apkUrl")
-                val parsed = URL(apk)
-                if (code < 1L || version.isBlank() || parsed.protocol != "https" ||
-                    parsed.host != "nir8-releases.tvk-manojkumar.workers.dev" ||
-                    !parsed.path.startsWith("/call-pilot/")) throw IllegalStateException("invalid release manifest")
-                sp.edit().putLong("upd_checked", System.currentTimeMillis()).putLong("upd_code", code)
-                    .putString("upd_name", "CallPilot $version · Released " + j.optString("releaseDate"))
-                    .putString("upd_url", apk).apply()
-                code > installedCode(c)
-            } finally { con.disconnect() }
-        } catch (_: Exception) { null }
-        if (fromFeed != null) return fromFeed
-
         val con = URL("https://api.github.com/repos/" + Cfg.REPO + "/releases/latest").openConnection() as HttpURLConnection
         try {
-            con.connectTimeout = 15000; con.readTimeout = 15000
+            con.connectTimeout = 15000
+            con.readTimeout = 15000
             con.setRequestProperty("Accept", "application/vnd.github+json")
-            if (con.responseCode != 200) throw IllegalStateException("HTTP " + con.responseCode)
+            con.setRequestProperty("User-Agent", "CallPilot-Android")
+            if (con.responseCode != 200) throw IllegalStateException("GitHub HTTP " + con.responseCode)
             val j = JSONObject(con.inputStream.bufferedReader().use { it.readText() })
-            val n = j.getString("tag_name").substringAfterLast('-').toIntOrNull() ?: throw IllegalStateException("bad tag")
+            val tag = j.getString("tag_name")
+            val n = tag.substringAfterLast('-').toIntOrNull() ?: throw IllegalStateException("bad tag")
             val assets = j.getJSONArray("assets")
             var url = ""
             for (i in 0 until assets.length()) {
-                val a = assets.getJSONObject(i)
-                if (a.getString("name").endsWith(".apk")) { url = a.getString("browser_download_url"); break }
+                val asset = assets.getJSONObject(i)
+                if (asset.getString("name").endsWith(".apk")) {
+                    url = asset.getString("browser_download_url")
+                    break
+                }
             }
-            if (url.isEmpty()) throw IllegalStateException("no apk")
+            val parsed = URL(url)
+            if (url.isBlank() || parsed.protocol != "https" || parsed.host != "github.com" ||
+                !parsed.path.startsWith("/NIR-8/Call-pilot/releases/download/")) {
+                throw IllegalStateException("invalid GitHub release APK")
+            }
             val code = 1000L + n
             sp.edit().putLong("upd_checked", System.currentTimeMillis()).putLong("upd_code", code)
-                .putString("upd_name", j.optString("name", "CallPilot APK " + n)).putString("upd_url", url).apply()
+                .putString("upd_name", j.optString("name", "CallPilot APK " + n))
+                .putString("upd_url", url).apply()
             return code > installedCode(c)
-        } finally { con.disconnect() }
+        } finally {
+            con.disconnect()
+        }
     }
 
     /** App opened: ask about a known update, and look for a new one at most every 6 hours. */
