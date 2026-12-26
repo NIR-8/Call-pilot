@@ -34,7 +34,7 @@ class DialerActivity : Activity() {
         root.addView(TextView(this).apply{text="Recent calls";textSize=18f;setPadding(0,dp(12),0,dp(6))})
         val recents=ListView(this);root.addView(recents,LinearLayout.LayoutParams(-1,0,1f))
         val rows=loadRecents()
-        recents.adapter=ArrayAdapter(this,android.R.layout.simple_list_item_2,android.R.id.text1,rows.map{"${it.first}\n${it.second}"})
+        recents.adapter=ArrayAdapter(this,android.R.layout.simple_list_item_1,rows.map{"${it.first}\n${it.second}"})
         recents.setOnItemClickListener{_,_,p,_->number.setText(rows[p].first);number.setSelection(number.text.length)}
         setContentView(root)
     }
