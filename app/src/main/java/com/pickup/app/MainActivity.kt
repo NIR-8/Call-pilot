@@ -659,7 +659,9 @@ class MainActivity : Activity() {
         }, lp(t = 6))
         setup.addView(tv("Torch needs Camera permission. Find my device needs Location permission. Remote location while the app is closed may additionally need Allow all the time. CallPilot requests location only when you use Find my device; it does not continuously track. If Android has permanently denied a permission, open App permissions above and enable it manually. If Send SMS stays red: open App settings, tap the three dots, choose Allow restricted settings, then grant again.", 12f, cMuted), lp(t = 10))
 
-        // ---------- first-party SMS inbox ----------
+        // ---------- first-party phone and SMS surfaces ----------
+        val phone = card("Phone", "Dial numbers, browse recent calls and open contacts")
+        phone.addView(btn("Open dial pad") { startActivity(Intent(this, DialerActivity::class.java)) }, lp(t = 8))
         val messages = card("Messages", "Your SMS inbox and conversations")
         messages.addView(btn("Open inbox") { startActivity(Intent(this, SmsAppActivity::class.java)) }, lp(t = 8))
 
