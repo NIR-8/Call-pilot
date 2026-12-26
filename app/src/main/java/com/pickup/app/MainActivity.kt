@@ -840,6 +840,15 @@ class MainActivity : Activity() {
                     TextToSpeech.QUEUE_FLUSH, null, "callpilot_voice_test")
             }
         }, lp(t = 8))
+        vc.addView(tv("Music and announcement sync", 13f, cMuted), lp(t = 12))
+        val mixModes = listOf(
+            "Voice over music — keep ringtone/music playing quietly",
+            "Music break — pause other music while the voice speaks"
+        )
+        vc.addView(spinner(mixModes, sp.getInt("announcement_mix_mode", 0).coerceIn(0, 1)) {
+            sp.edit().putInt("announcement_mix_mode", it).apply()
+        }, lp(t = 4))
+        vc.addView(tv("The first mode asks Android to lower other audio under the announcement. The second asks Android to pause other music briefly, then resume it. Ringtone handling varies by phone, so use the demo and a real incoming-call test to compare.", 12f, cMuted), lp(t = 5))
         vc.addView(TextView(this).apply {
             text = "Hands-free answer shortcuts (optional)"
             textSize = 13f; setTextColor(cMuted)
