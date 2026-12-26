@@ -4,7 +4,6 @@ import android.app.Service
 import android.content.Intent
 import android.os.IBinder
 import android.telephony.SmsManager
-import android.net.Uri
 
 /** Handles Android's "respond via message" telecom action. */
 class RespondViaMessageService : Service() {
@@ -14,7 +13,7 @@ class RespondViaMessageService : Service() {
         val body = intent?.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
         if (address.isNotBlank() && body.isNotBlank()) {
             try {
-                val manager = if (android.os.Build.VERSION.SDK_INT >= 31) getSystemService(SmsManager::class.java) else @Suppress("DEPRECATION") SmsManager.getDefault()
+                val manager = if (android.os.Build.VERSION.SDK_INT >= 31) getSystemService(SmsManager::class.java) else SmsManager.getDefault()
                 manager.sendTextMessage(address, null, body, null, null)
             } catch (_: Exception) { }
         }
