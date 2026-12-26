@@ -28,6 +28,7 @@ import java.util.Locale
 class AssistantService : Service() {
     private var tts: TextToSpeech? = null
     private var mp: MediaPlayer? = null
+    private var backingMusic: MediaPlayer? = null
     private var audioManager: AudioManager? = null
     private var audioFocusRequest: AudioFocusRequest? = null
     private val h = Handler(Looper.getMainLooper())
@@ -59,9 +60,10 @@ class AssistantService : Service() {
         // A service can receive another start while the previous announcement is still active.
         // Tear down its timer, TTS player and phone-state listener before creating the next run.
         h.removeCallbacksAndMessages(null)
-        try { tts?.stop(); tts?.shutdown(); mp?.stop(); mp?.release() } catch (_: Exception) { }
+        try { tts?.stop(); tts?.shutdown(); mp?.stop(); mp?.release(); backingMusic?.stop(); backingMusic?.release() } catch (_: Exception) { }
         tts = null
         mp = null
+        backingMusic = null
         try {
             val previous = tcb
             val tm = getSystemService(TelephonyManager::class.java)
@@ -138,6 +140,7 @@ class AssistantService : Service() {
                         val keepForGestures = !test && !preview &&
                             (Store.flag(this@AssistantService, "gesture_shake_answer", false) ||
                              Store.flag(this@AssistantService, "gesture_backtap_answer", false))
+                        stopBackingMusic()
                         releaseAnnouncementAudioFocus()
                         if (!keepForGestures) stopSelf()
                     }
@@ -229,16 +232,17 @@ class AssistantService : Service() {
                 .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             m.setDataSource(f.absolutePath)
-            m.setOnCompletionListener { f.delete(); releaseAnnouncementAudioFocus(); stopSelf() }
-            m.setOnErrorListener { _, _, _ -> f.delete(); releaseAnnouncementAudioFocus(); speakTts(text); true }
-            m.setOnPreparedListener { it.start() }
+            m.setOnCompletionListener { f.delete(); stopBackingMusic(); releaseAnnouncementAudioFocus(); stopSelf() }
+            m.setOnErrorListener { _, _, _ -> f.delete(); stopBackingMusic(); releaseAnnouncementAudioFocus(); speakTts(text); true }
+            m.setOnPreparedListener { startBackingMusic(); it.start() }
             m.prepareAsync()
-        } catch (e: Exception) { f.delete(); releaseAnnouncementAudioFocus(); speakTts(text) }
+        } catch (e: Exception) { f.delete(); stopBackingMusic(); releaseAnnouncementAudioFocus(); speakTts(text) }
     }
 
     private fun speakTts(text: String) {
         val t = tts ?: return
         requestAnnouncementAudioFocus()
+        startBackingMusic()
         val base = 100 + Store.sp(this).getInt("pause", 50) * 8
         val parts = text.split(Regex("(?<=[.!?।,;:])\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
         if (parts.isEmpty()) { stopSelf(); return }
@@ -252,6 +256,33 @@ class AssistantService : Service() {
                     TextToSpeech.QUEUE_ADD, "pause$i")
             }
         }
+    }
+
+
+    /** Plays the user's chosen/random imported clip quietly under the spoken caller announcement. */
+    private fun startBackingMusic() {
+        if (backingMusic != null) return
+        val track = AnnouncementMusic.choose(this) ?: return
+        try {
+            val player = MediaPlayer()
+            backingMusic = player
+            player.setAudioAttributes(AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            player.setDataSource(this, track.first)
+            player.isLooping = true
+            player.setVolume(0.22f, 0.22f)
+            player.setOnPreparedListener { if (!destroyed && !finished) it.start() else stopBackingMusic() }
+            player.setOnErrorListener { _, _, _ -> stopBackingMusic(); true }
+            player.prepareAsync()
+        } catch (_: Exception) { stopBackingMusic() }
+    }
+
+    private fun stopBackingMusic() {
+        val player = backingMusic
+        backingMusic = null
+        try { player?.setOnPreparedListener(null); player?.setOnErrorListener(null); player?.stop() } catch (_: Exception) { }
+        try { player?.release() } catch (_: Exception) { }
     }
 
     private fun watchCall() {
@@ -362,7 +393,7 @@ class AssistantService : Service() {
         finished = true
         stopAnswerGestures()
         h.removeCallbacksAndMessages(null)
-        try { tts?.stop(); mp?.stop() } catch (e: Exception) { }
+        try { tts?.stop(); mp?.stop(); stopBackingMusic() } catch (e: Exception) { }
         try { getSystemService(NotificationManager::class.java).cancel(Notifier.NID) } catch (e: Exception) { }
         stopSelf()
     }
@@ -372,7 +403,7 @@ class AssistantService : Service() {
         finished = true
         stopAnswerGestures()
         h.removeCallbacksAndMessages(null)
-        try { tts?.stop(); tts?.shutdown(); mp?.release() } catch (e: Exception) { }
+        try { tts?.stop(); tts?.shutdown(); mp?.release(); stopBackingMusic() } catch (e: Exception) { }
         releaseAnnouncementAudioFocus()
         try {
             val c = tcb
