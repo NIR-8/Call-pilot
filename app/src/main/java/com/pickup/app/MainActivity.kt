@@ -620,7 +620,6 @@ class MainActivity : Activity() {
                 startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_SMS), 84)
             } else Toast.makeText(this, "Android does not offer the default SMS role on this device.", Toast.LENGTH_LONG).show()
         }, lp(t = 8))
-        setup.addView(btn("Open CallPilot Messages") { startActivity(Intent(this, SmsAppActivity::class.java)) }, lp(t = 6))
         space(setup, 6)
         val steps = listOf<Pair<String, () -> Unit>>(
             "1. Grant permissions" to {
@@ -653,6 +652,10 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         }, lp(t = 6))
         setup.addView(tv("Torch needs Camera permission. Find my device needs Location permission. Remote location while the app is closed may additionally need Allow all the time. CallPilot requests location only when you use Find my device; it does not continuously track. If Android has permanently denied a permission, open App permissions above and enable it manually. If Send SMS stays red: open App settings, tap the three dots, choose Allow restricted settings, then grant again.", 12f, cMuted), lp(t = 10))
+
+        // ---------- first-party SMS inbox ----------
+        val messages = card("Messages", "Your SMS inbox and conversations")
+        messages.addView(btn("Open inbox") { startActivity(Intent(this, SmsAppActivity::class.java)) }, lp(t = 8))
 
         // ---------- central configuration menu ----------
         val configure = card("Configure", "All call behaviour, gestures, announcements and voice preferences")
