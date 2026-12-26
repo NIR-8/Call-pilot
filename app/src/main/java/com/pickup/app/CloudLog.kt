@@ -334,7 +334,7 @@ object CloudLog {
                     .put("data", JSONObject().put("stringValue", encrypted.third)))
             val result = commit(JSONArray().put(JSONObject().put("update", document)), tk)
             if (result in listOf(200, 201)) Store.sp(c).edit().putLong("vault_contacts_sync_at", now).apply()
-            else diag(c, "Encrypted contact sync failed (HTTP $result).")
+            else diag(c, "Encrypted contact sync failed (HTTP $result; encrypted payload ${encrypted.third.length} chars).")
         } catch (_: Exception) { }
     }
 
@@ -552,7 +552,12 @@ fun fastPoll(c: Context): Boolean {
             .put("ts", JSONObject().put("integerValue", e.first))
             .put("salt", JSONObject().put("stringValue", e.second))
             .put("data", JSONObject().put("stringValue", e.third)))
-        commit(JSONArray().put(JSONObject().put("update", doc)), tk)
+        val resultCode = commit(JSONArray().put(JSONObject().put("update", doc)), tk)
+        if (resultCode !in listOf(200, 201)) {
+            val message = "Phone status sync failed (HTTP $resultCode; encrypted payload ${e.third.length} chars)."
+            setDiag(c, message)
+            diag(c, message)
+        }
     }
 
     /** Reads commands the website left for us, runs the ones that decrypt with our key, then deletes them all. */
