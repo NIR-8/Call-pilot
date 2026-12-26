@@ -72,7 +72,7 @@ class ContactDirectoryActivity : Activity() {
     private fun render(query: String) {
         val q = query.trim().lowercase()
         val filtered = entries.filter { it.name.lowercase().contains(q) || it.phone.contains(q) }
-        list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_2, android.R.id.text1,
+        list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1,
             filtered.map { "${it.name}\n${it.phone}" })
         // Keep the displayed row and click target aligned after filtering.
         list.setOnItemClickListener { _, _, position, _ ->
