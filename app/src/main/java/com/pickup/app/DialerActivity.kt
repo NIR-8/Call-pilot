@@ -47,8 +47,8 @@ class DialerActivity : Activity() {
         }catch(e:Exception){Toast.makeText(this,"Could not start call: ${e.message}",Toast.LENGTH_LONG).show()}
     }
     private fun openContacts(){
-        if(checkSelfPermission(Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED){requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS),92);return}
-        try{startActivity(Intent(Intent.ACTION_PICK,ContactsContract.CommonDataKinds.Phone.CONTENT_URI))}catch(_:Exception){Toast.makeText(this,"Contacts app is unavailable.",Toast.LENGTH_SHORT).show()}
+        try { startActivity(Intent(this, ContactDirectoryActivity::class.java)) }
+        catch(e: Exception) { Toast.makeText(this, "Could not open contacts: ${e.message}", Toast.LENGTH_SHORT).show() }
     }
     private fun loadRecents():List<Pair<String,String>>{
         val out= mutableListOf<Pair<String,String>>()
