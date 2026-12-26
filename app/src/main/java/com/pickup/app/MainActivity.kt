@@ -955,17 +955,39 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != ringtonePickerRequest || resultCode != RESULT_OK || data == null) return
-        val uris = mutableListOf<Uri>()
-        data.clipData?.let { clip -> for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri) } ?: data.data?.let { uris.add(it) }
-        var added = 0
-        uris.forEach { uri -> try {
-            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cur -> if (cur.moveToFirst()) cur.getString(0) else null } ?: "Announcement audio"
-            AnnouncementMusic.add(this, uri, name); added++
-        } catch (_: Exception) { } }
-        Toast.makeText(this, if (added > 0) "Added " + added + " audio file(s)." else "No audio files could be imported.", Toast.LENGTH_LONG).show()
-        recreate()
+        if (requestCode == ringtonePickerRequest) {
+            if (resultCode != RESULT_OK || data == null) return
+            val uris = mutableListOf<Uri>()
+            data.clipData?.let { clip -> for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri) } ?: data.data?.let { uris.add(it) }
+            var added = 0
+            uris.forEach { uri -> try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cur -> if (cur.moveToFirst()) cur.getString(0) else null } ?: "Announcement audio"
+                AnnouncementMusic.add(this, uri, name); added++
+            } catch (_: Exception) { } }
+            Toast.makeText(this, if (added > 0) "Added " + added + " audio file(s)." else "No audio files could be imported.", Toast.LENGTH_LONG).show()
+            recreate()
+            return
+        }
+        if (requestCode == 78 && resultCode == Activity.RESULT_OK && data?.data != null) {
+            try {
+                contentResolver.query(data.data!!,
+                    arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
+                    null, null, null)?.use { cur ->
+                    if (cur.moveToFirst()) {
+                        val name = cur.getString(0).orEmpty().ifBlank { "Contact" }
+                        val number = cur.getString(1).orEmpty()
+                        if (pendingPeopleIsVip) Store.addVip(this, number, name)
+                        else Store.addCoworker(this, number, name)
+                        Toast.makeText(this, "$name added to " + if (pendingPeopleIsVip) "VIPs" else "coworkers", Toast.LENGTH_SHORT).show()
+                        managePeople(pendingPeopleIsVip)
+                    }
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this, "Could not read that contact. Check Contacts permission.", Toast.LENGTH_LONG).show()
+            }
+        }
+        if (requestCode == 83 || requestCode == 84) refreshStatus()
     }
 
     private fun updateVaultStatusBadge() {
@@ -1137,29 +1159,6 @@ class MainActivity : Activity() {
             }
         }
         dialog.show()
-    }
-
-    @Deprecated("Legacy contact picker result callback")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 78 && resultCode == Activity.RESULT_OK && data?.data != null) {
-            try {
-                contentResolver.query(data.data!!,
-                    arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
-                    null, null, null)?.use { cur ->
-                    if (cur.moveToFirst()) {
-                        val name = cur.getString(0).orEmpty().ifBlank { "Contact" }
-                        val number = cur.getString(1).orEmpty()
-                        if (pendingPeopleIsVip) Store.addVip(this, number, name)
-                        else Store.addCoworker(this, number, name)
-                        Toast.makeText(this, "$name added to " + if (pendingPeopleIsVip) "VIPs" else "coworkers", Toast.LENGTH_SHORT).show()
-                        managePeople(pendingPeopleIsVip)
-                    }
-                }
-            } catch (e: Exception) {
-                Toast.makeText(this, "Could not read that contact. Check Contacts permission.", Toast.LENGTH_LONG).show()
-            }
-        }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
