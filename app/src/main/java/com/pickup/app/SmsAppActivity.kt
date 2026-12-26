@@ -44,7 +44,7 @@ class SmsAppActivity : Activity() {
             val list = ListView(this)
             root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
             val rows = loadThreads()
-            list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_2, android.R.id.text1,
+            list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1,
                 rows.map { it.first + "\n" + it.second })
             list.setOnItemClickListener { _, _, position, _ -> threadAddress = rows[position].first; render() }
         } else {
