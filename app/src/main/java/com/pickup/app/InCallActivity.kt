@@ -13,6 +13,8 @@ import android.widget.*
 class InCallActivity : Activity() {
     private lateinit var title: TextView
     private lateinit var state: TextView
+    private lateinit var answerButton: Button
+    private var speakerEnabled = false
     private val handler=Handler(Looper.getMainLooper())
     private val refresh=object:Runnable{override fun run(){update();handler.postDelayed(this,500)}}
     private fun dp(v:Int)=(v*resources.displayMetrics.density+.5f).toInt()
@@ -22,9 +24,11 @@ class InCallActivity : Activity() {
         title=TextView(this).apply{textSize=28f;gravity=Gravity.CENTER}
         state=TextView(this).apply{textSize=16f;gravity=Gravity.CENTER;setPadding(0,dp(12),0,dp(24))}
         root.addView(title);root.addView(state)
-        root.addView(control("Answer"){CallSession.currentCall?.answer(android.telecom.VideoProfile.STATE_AUDIO_ONLY);update()})
+        val answer = control("Answer"){ val c=CallSession.currentCall; if(c?.state==Call.STATE_RINGING)c.answer(android.telecom.VideoProfile.STATE_AUDIO_ONLY); update() }
+        root.addView(answer)
+        answerButton = answer
         root.addView(control("Mute / unmute"){val s=CallSession.service;s?.setMuted(!(s.callAudioState?.isMuted?:false))})
-        root.addView(control("Speaker"){CallSession.service?.setAudioRoute(CallAudioState.ROUTE_SPEAKER)})
+        root.addView(control("Speaker on / off"){ speakerEnabled = !speakerEnabled; CallSession.service?.setAudioRoute(if(speakerEnabled) CallAudioState.ROUTE_SPEAKER else CallAudioState.ROUTE_EARPIECE) })
         root.addView(control("Hold / resume"){val c=CallSession.currentCall;if(c?.state==Call.STATE_HOLDING)c.unhold() else c?.hold()})
         root.addView(control("End call"){CallSession.currentCall?.disconnect();finish()})
         setContentView(root);update()
@@ -33,6 +37,7 @@ class InCallActivity : Activity() {
         val c=CallSession.currentCall
         if(c==null){title.text="Call ended";state.text="";handler.postDelayed({if(!isFinishing)finish()},900);return}
         title.text=c.details?.handle?.schemeSpecificPart?.ifBlank{"Call"}?:"Call"
+        answerButton.isEnabled = c.state == Call.STATE_RINGING
         state.text=when(c.state){Call.STATE_RINGING->"Incoming call";Call.STATE_DIALING->"Calling…";Call.STATE_CONNECTING->"Connecting…";Call.STATE_ACTIVE->"Connected";Call.STATE_HOLDING->"On hold";Call.STATE_DISCONNECTED->"Call ended";else->"Call"}
     }
     override fun onResume(){super.onResume();handler.post(refresh)}
