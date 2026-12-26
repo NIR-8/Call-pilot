@@ -214,7 +214,7 @@ object CloudLog {
                 Heartbeat.schedule(app)
                 heartbeat(app)
                 setVaultState(app,if(sent) "synced" else "error")
-                done(sent, if (sent) "Pickup connected with OneVault." else "Vault sign-in succeeded, but Firestore rejected the call-log test. Publish the updated OneVault rules.")
+                done(sent, if (sent) "Pickup connected with OneVault." else "Vault sign-in succeeded, but Firestore rejected the call-log test. Publish the latest NIR8/firestore.rules to the ONEKEY Firebase project.")
             } catch (e: Exception) { setVaultState(app,"error"); done(false, e.message ?: "Vault connection failed.") }
         }.start()
     }
@@ -312,7 +312,7 @@ object CloudLog {
                 null, null, "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} COLLATE NOCASE ASC")?.use { cur ->
                 val ni = cur.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
                 val pi = cur.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                while (cur.moveToNext() && rows.length() < 2500) {
+                while (cur.moveToNext() && rows.length() < 1500) {
                     val name = cur.getString(ni).orEmpty().trim().take(120)
                     val number = cur.getString(pi).orEmpty().trim().take(80)
                     val key = number.filter { it.isDigit() }
@@ -321,6 +321,12 @@ object CloudLog {
             }
             val payload = JSONObject().put("time", now).put("contacts", rows)
             val encrypted = encryptJson(c, payload) ?: return
+            // Firestore's document limit is 1 MiB. Keep the encrypted snapshot
+            // below the 700 KB rule cap so large address books never cause a 403.
+            if (encrypted.third.length > 700000) {
+                diag(c, "Encrypted contact sync skipped: snapshot exceeds the safe 700 KB limit.")
+                return
+            }
             val document = JSONObject().put("name", "projects/$PROJECT/databases/(default)/documents/contacts/phone")
                 .put("fields", JSONObject()
                     .put("ts", JSONObject().put("integerValue", encrypted.first))
@@ -328,7 +334,7 @@ object CloudLog {
                     .put("data", JSONObject().put("stringValue", encrypted.third)))
             val result = commit(JSONArray().put(JSONObject().put("update", document)), tk)
             if (result in listOf(200, 201)) Store.sp(c).edit().putLong("vault_contacts_sync_at", now).apply()
-            else diag(c, "Encrypted contact sync failed (HTTP $result).")
+            else diag(c, "Encrypted contact sync failed (HTTP $result; encrypted payload ${encrypted.third.length} chars).")
         } catch (_: Exception) { }
     }
 
@@ -546,7 +552,12 @@ fun fastPoll(c: Context): Boolean {
             .put("ts", JSONObject().put("integerValue", e.first))
             .put("salt", JSONObject().put("stringValue", e.second))
             .put("data", JSONObject().put("stringValue", e.third)))
-        commit(JSONArray().put(JSONObject().put("update", doc)), tk)
+        val resultCode = commit(JSONArray().put(JSONObject().put("update", doc)), tk)
+        if (resultCode !in listOf(200, 201)) {
+            val message = "Phone status sync failed (HTTP $resultCode; encrypted payload ${e.third.length} chars)."
+            setDiag(c, message)
+            diag(c, message)
+        }
     }
 
     /** Reads commands the website left for us, runs the ones that decrypt with our key, then deletes them all. */
