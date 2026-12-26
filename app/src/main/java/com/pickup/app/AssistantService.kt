@@ -5,6 +5,8 @@ import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -26,6 +28,8 @@ import java.util.Locale
 class AssistantService : Service() {
     private var tts: TextToSpeech? = null
     private var mp: MediaPlayer? = null
+    private var audioManager: AudioManager? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
     private val h = Handler(Looper.getMainLooper())
     private var number = ""
     private var who = ""
@@ -107,7 +111,7 @@ class AssistantService : Service() {
         if (status != TextToSpeech.SUCCESS) { stopSelf(); return }
         val sp = Store.sp(this)
         source.setAudioAttributes(AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+            .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
         val lang = sp.getString("lang", "") ?: ""
         eff = lang
@@ -134,6 +138,7 @@ class AssistantService : Service() {
                         val keepForGestures = !test && !preview &&
                             (Store.flag(this@AssistantService, "gesture_shake_answer", false) ||
                              Store.flag(this@AssistantService, "gesture_backtap_answer", false))
+                        releaseAnnouncementAudioFocus()
                         if (!keepForGestures) stopSelf()
                     }
                 }
@@ -168,16 +173,63 @@ class AssistantService : Service() {
         }.start()
     }
 
+    /**
+     * 0 = voice overlays the ringtone/music (request ducking); 1 = request a short
+     * exclusive focus window so music pauses while the announcement is spoken.
+     * Android decides how other audio apps and the telephony ringtone respond.
+     */
+    private fun requestAnnouncementAudioFocus() {
+        val manager = getSystemService(AudioManager::class.java) ?: return
+        audioManager = manager
+        val mode = Store.sp(this).getInt("announcement_mix_mode", 0)
+        val gain = if (mode == 1) AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+                   else AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+        try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                val request = AudioFocusRequest.Builder(gain)
+                    .setAudioAttributes(attrs)
+                    .setAcceptsDelayedFocusGain(false)
+                    .setWillPauseWhenDucked(mode == 1)
+                    .setOnAudioFocusChangeListener { }
+                    .build()
+                audioFocusRequest = request
+                manager.requestAudioFocus(request)
+            } else {
+                @Suppress("DEPRECATION")
+                manager.requestAudioFocus(null, AudioManager.STREAM_MUSIC, gain)
+            }
+        } catch (e: Exception) { Store.log(this, "Announcement audio focus unavailable: ${e.javaClass.simpleName}") }
+    }
+
+    private fun releaseAnnouncementAudioFocus() {
+        try {
+            val manager = audioManager
+            if (manager != null) {
+                if (Build.VERSION.SDK_INT >= 26) audioFocusRequest?.let { manager.abandonAudioFocusRequest(it) }
+                else {
+                    @Suppress("DEPRECATION")
+                    manager.abandonAudioFocus(null)
+                }
+            }
+        } catch (_: Exception) { }
+        audioFocusRequest = null
+        audioManager = null
+    }
+
     private fun play(f: File, text: String) {
+        requestAnnouncementAudioFocus()
         try {
             mp?.release()
             val m = MediaPlayer()
             mp = m
             m.setAudioAttributes(AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             m.setDataSource(f.absolutePath)
-            m.setOnCompletionListener { f.delete(); stopSelf() }
+            m.setOnCompletionListener { f.delete(); releaseAnnouncementAudioFocus(); stopSelf() }
             m.setOnErrorListener { _, _, _ -> f.delete(); speakTts(text); true }
             m.setOnPreparedListener { it.start() }
             m.prepareAsync()
@@ -186,6 +238,7 @@ class AssistantService : Service() {
 
     private fun speakTts(text: String) {
         val t = tts ?: return
+        requestAnnouncementAudioFocus()
         val base = 100 + Store.sp(this).getInt("pause", 50) * 8
         val parts = text.split(Regex("(?<=[.!?।,;:])\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
         if (parts.isEmpty()) { stopSelf(); return }
@@ -320,6 +373,7 @@ class AssistantService : Service() {
         stopAnswerGestures()
         h.removeCallbacksAndMessages(null)
         try { tts?.stop(); tts?.shutdown(); mp?.release() } catch (e: Exception) { }
+        releaseAnnouncementAudioFocus()
         try {
             val c = tcb
             val tm = getSystemService(TelephonyManager::class.java)
