@@ -19,6 +19,9 @@ import java.util.Date
 /** First-party SMS inbox and conversation view. Available fully after the user grants the SMS role. */
 class SmsAppActivity : Activity() {
     private var threadAddress: String? = null
+    private var pendingDestination: String? = null
+    private var pendingBody: String? = null
+    private var pendingDialog: android.app.AlertDialog? = null
     private lateinit var root: LinearLayout
     private fun dp(v: Int) = (v * resources.displayMetrics.density + .5f).toInt()
     private fun button(label: String, action: () -> Unit) = Button(this).apply {
@@ -79,6 +82,31 @@ class SmsAppActivity : Activity() {
         } catch (_: SecurityException) { Toast.makeText(this, "SMS access is not available.", Toast.LENGTH_LONG).show() }
         return out
     }
+    private fun chooseSubscriptionAndSend(dest: String, text: String, dialog: android.app.AlertDialog) {
+        val subscriptions = try { getSystemService(SubscriptionManager::class.java).activeSubscriptionInfoList.orEmpty() }
+        catch (_: Exception) { emptyList() }
+        if (subscriptions.size > 1) {
+            AlertDialog.Builder(this).setTitle("Send using SIM")
+                .setItems(subscriptions.map { it.displayName.toString() }.toTypedArray()) { _, which ->
+                    sendMessage(dest, text, subscriptions[which].subscriptionId, dialog)
+                }.setNegativeButton("Cancel", null).show()
+        } else {
+            val subId = subscriptions.firstOrNull()?.subscriptionId ?: SubscriptionManager.getDefaultSmsSubscriptionId()
+            sendMessage(dest, text, subId, dialog)
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 93) {
+            val dest = pendingDestination; val body = pendingBody; val dialog = pendingDialog
+            pendingDestination = null; pendingBody = null; pendingDialog = null
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && dest != null && body != null && dialog != null)
+                chooseSubscriptionAndSend(dest, body, dialog)
+            else Toast.makeText(this, "SIM selection permission was not granted. Choose the default SMS SIM in Android settings.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun sendMessage(dest: String, text: String, subscriptionId: Int, dialog: android.app.AlertDialog) {
         try {
             val manager = if (android.os.Build.VERSION.SDK_INT >= 31 && subscriptionId >= 0)
@@ -103,20 +131,10 @@ class SmsAppActivity : Activity() {
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                     val dest=to.text.toString().trim(); val text=body.text.toString()
                     if(dest.isBlank() || text.isBlank()) { Toast.makeText(this,"Enter a number and message.",Toast.LENGTH_SHORT).show(); return@setOnClickListener }
-                    val subscriptions = try {
-                        if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED)
-                            getSystemService(SubscriptionManager::class.java).activeSubscriptionInfoList.orEmpty()
-                        else emptyList()
-                    } catch (_: Exception) { emptyList() }
-                    if (subscriptions.size > 1) {
-                        AlertDialog.Builder(this).setTitle("Send using SIM")
-                            .setItems(subscriptions.map { it.displayName.toString() }.toTypedArray()) { _, which ->
-                                sendMessage(dest, text, subscriptions[which].subscriptionId, dialog)
-                            }.setNegativeButton("Cancel", null).show()
-                    } else {
-                        val subId = subscriptions.firstOrNull()?.subscriptionId ?: SubscriptionManager.getDefaultSmsSubscriptionId()
-                        sendMessage(dest, text, subId, dialog)
-                    }
+                    if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
+                        pendingDestination = dest; pendingBody = text; pendingDialog = dialog
+                        requestPermissions(arrayOf(Manifest.permission.READ_PHONE_STATE), 93)
+                    } else chooseSubscriptionAndSend(dest, text, dialog)
                 }
             }
     }
