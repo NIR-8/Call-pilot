@@ -214,7 +214,7 @@ object CloudLog {
                 Heartbeat.schedule(app)
                 heartbeat(app)
                 setVaultState(app,if(sent) "synced" else "error")
-                done(sent, if (sent) "Pickup connected with OneVault." else "Vault sign-in succeeded, but Firestore rejected the call-log test. Publish the updated OneVault rules.")
+                done(sent, if (sent) "Pickup connected with OneVault." else "Vault sign-in succeeded, but Firestore rejected the call-log test. Publish the latest NIR8/firestore.rules to the ONEKEY Firebase project.")
             } catch (e: Exception) { setVaultState(app,"error"); done(false, e.message ?: "Vault connection failed.") }
         }.start()
     }
