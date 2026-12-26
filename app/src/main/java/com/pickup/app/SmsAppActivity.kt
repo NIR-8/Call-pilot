@@ -4,7 +4,6 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.ContentValues
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.provider.Telephony
 import android.telephony.SmsManager
@@ -88,7 +87,7 @@ class SmsAppActivity : Activity() {
                     val dest=to.text.toString().trim(); val text=body.text.toString()
                     if(dest.isBlank() || text.isBlank()) { Toast.makeText(this,"Enter a number and message.",Toast.LENGTH_SHORT).show(); return@setOnClickListener }
                     try {
-                        val manager=if(android.os.Build.VERSION.SDK_INT>=31) getSystemService(SmsManager::class.java) else @Suppress("DEPRECATION") SmsManager.getDefault()
+                        val manager=if(android.os.Build.VERSION.SDK_INT>=31) getSystemService(SmsManager::class.java) else SmsManager.getDefault()
                         manager.sendTextMessage(dest,null,text,null,null)
                         val values=ContentValues().apply { put(Telephony.Sms.ADDRESS,dest); put(Telephony.Sms.BODY,text); put(Telephony.Sms.DATE,System.currentTimeMillis()); put(Telephony.Sms.TYPE,Telephony.Sms.MESSAGE_TYPE_SENT); put(Telephony.Sms.READ,1) }
                         contentResolver.insert(Telephony.Sms.Sent.CONTENT_URI,values)
