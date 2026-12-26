@@ -49,6 +49,7 @@ class MainActivity : Activity() {
     private val fields = mutableListOf<Pair<String, EditText>>()
     private var tts: TextToSpeech? = null
     private var dashboardBuilt = false
+    private val ringtonePickerRequest = 731
 
     // ---- palette ----
     private val cPrimary = Color.parseColor("#00796B")
@@ -840,7 +841,37 @@ class MainActivity : Activity() {
                     TextToSpeech.QUEUE_FLUSH, null, "callpilot_voice_test")
             }
         }, lp(t = 8))
-        vc.addView(tv("Music and announcement sync", 13f, cMuted), lp(t = 12))
+        vc.addView(tv("Announcement ringtone library", 13f, cMuted), lp(t = 14))
+        vc.addView(tv("Add your own music or ringtone clips. They play quietly underneath the spoken caller announcement.", 12f, cMuted), lp(t = 4))
+        vc.addView(btn("＋ Add ringtone / music") {
+            val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE); type = "audio/*"
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            }
+            try { startActivityForResult(pick, ringtonePickerRequest) } catch (e: Exception) { Toast.makeText(this, "No audio picker is available.", Toast.LENGTH_LONG).show() }
+        }, lp(t = 6))
+        val ringtoneStatus = tv("", 12f, cMuted)
+        fun refreshRingtoneStatus() {
+            val tracks = AnnouncementMusic.tracks(this)
+            ringtoneStatus.text = if (tracks.isEmpty()) "No custom audio added yet." else tracks.joinToString("\\n") { "• " + it.second } + "\\n" + tracks.size + " audio file(s) available"
+        }
+        vc.addView(ringtoneStatus, lp(t = 5))
+        vc.addView(btn("Clear ringtone library") {
+            android.app.AlertDialog.Builder(this).setMessage("Remove all imported announcement audio from CallPilot?").setNegativeButton("Cancel", null).setPositiveButton("Remove") { _, _ -> AnnouncementMusic.clear(this); refreshRingtoneStatus() }.show()
+        }, lp(t = 4))
+        refreshRingtoneStatus()
+        vc.addView(tv("Playback", 13f, cMuted), lp(t = 12))
+        val playbackModes = listOf("Off — voice only", "Selected ringtone", "Random ringtone each call")
+        vc.addView(spinner(playbackModes, sp.getInt("announcement_music_mode", 0).coerceIn(0, 2)) { sp.edit().putInt("announcement_music_mode", it).apply() }, lp(t = 4))
+        vc.addView(tv("Choose Selected ringtone or Random ringtone each call to play imported audio alongside the spoken announcement.", 12f, cMuted), lp(t = 5))
+        vc.addView(btn("Preview selected / random audio") {
+            val track = AnnouncementMusic.choose(this)
+            if (track == null) Toast.makeText(this, "Add audio and enable playback first.", Toast.LENGTH_LONG).show() else try {
+                val p = android.media.MediaPlayer(); p.setDataSource(this, track.first); p.setVolume(0.35f, 0.35f); p.setOnCompletionListener { it.release() }; p.setOnErrorListener { mp, _, _ -> mp.release(); true }; p.prepare(); p.start()
+            } catch (e: Exception) { Toast.makeText(this, "Could not preview this audio.", Toast.LENGTH_SHORT).show() }
+        }, lp(t = 6))
+        vc.addView(tv("Music and announcement sync", 13f, cMuted), lp(t = 14))
         val mixModes = listOf(
             "Voice over music — keep ringtone/music playing quietly",
             "Music break — pause other music while the voice speaks"
@@ -896,6 +927,21 @@ class MainActivity : Activity() {
             }
         } catch (e: Throwable) { }
         tts = TextToSpeech(this) { s -> if (s == TextToSpeech.SUCCESS) refreshVoices() }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != ringtonePickerRequest || resultCode != RESULT_OK || data == null) return
+        val uris = mutableListOf<Uri>()
+        data.clipData?.let { clip -> for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri) } ?: data.data?.let { uris.add(it) }
+        var added = 0
+        uris.forEach { uri -> try {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cur -> if (cur.moveToFirst()) cur.getString(0) else null } ?: "Announcement audio"
+            AnnouncementMusic.add(this, uri, name); added++
+        } catch (_: Exception) { } }
+        Toast.makeText(this, if (added > 0) "Added " + added + " audio file(s)." else "No audio files could be imported.", Toast.LENGTH_LONG).show()
+        recreate()
     }
 
     private fun updateVaultStatusBadge() {
