@@ -1,0 +1,100 @@
+package com.pickup.app
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ContentValues
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Telephony
+import android.telephony.SmsManager
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.*
+import java.text.DateFormat
+import java.util.Date
+
+/** First-party SMS inbox and conversation view. Available fully after the user grants the SMS role. */
+class SmsAppActivity : Activity() {
+    private var threadAddress: String? = null
+    private lateinit var root: LinearLayout
+    private fun dp(v: Int) = (v * resources.displayMetrics.density + .5f).toInt()
+    private fun button(label: String, action: () -> Unit) = Button(this).apply {
+        text = label; isAllCaps = false; setOnClickListener { action() }
+    }
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        threadAddress = intent.getStringExtra("address")
+            ?: intent.data?.schemeSpecificPart?.substringBefore("?")
+        render()
+    }
+    private fun render() {
+        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(12)) }
+        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        header.addView(TextView(this).apply {
+            text = if (threadAddress == null) "Messages" else threadAddress
+            textSize = 22f; setTypeface(null, 1)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        if (threadAddress != null) header.addView(button("Back") { threadAddress = null; render() })
+        root.addView(header)
+        if (threadAddress == null) {
+            root.addView(button("＋ New message") { compose() })
+            val list = ListView(this)
+            root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
+            val rows = loadThreads()
+            list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_2, android.R.id.text1,
+                rows.map { it.first + "\n" + it.second })
+            list.setOnItemClickListener { _, _, position, _ -> threadAddress = rows[position].first; render() }
+        } else {
+            val list = ListView(this)
+            root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
+            val rows = loadMessages(threadAddress!!)
+            list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1,
+                rows.map { (body, date, type) -> (if (type == Telephony.Sms.MESSAGE_TYPE_INBOX) "← " else "→ ") + body + "\n" + DateFormat.getDateTimeInstance().format(Date(date)) })
+            if (rows.isNotEmpty()) list.setSelection(rows.size - 1)
+            root.addView(button("Reply") { compose(threadAddress) })
+        }
+        setContentView(root)
+    }
+    private fun loadThreads(): List<Pair<String,String>> {
+        val map = linkedMapOf<String, Pair<Long,String>>()
+        try {
+            contentResolver.query(Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
+                null, null, Telephony.Sms.DATE + " DESC")?.use { c ->
+                val ai=c.getColumnIndexOrThrow(Telephony.Sms.ADDRESS); val bi=c.getColumnIndexOrThrow(Telephony.Sms.BODY); val di=c.getColumnIndexOrThrow(Telephony.Sms.DATE)
+                while(c.moveToNext()) { val a=c.getString(ai).orEmpty(); if(a.isNotBlank() && !map.containsKey(a)) map[a]=c.getLong(di) to c.getString(bi).orEmpty() }
+            }
+        } catch (_: SecurityException) { Toast.makeText(this, "Set CallPilot as the default SMS app first.", Toast.LENGTH_LONG).show() }
+        return map.map { it.key to it.value.second }
+    }
+    private fun loadMessages(address: String): List<Triple<String,Long,Int>> {
+        val out= mutableListOf<Triple<String,Long,Int>>()
+        try {
+            contentResolver.query(Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms.BODY,Telephony.Sms.DATE,Telephony.Sms.TYPE),
+                "${Telephony.Sms.ADDRESS}=?", arrayOf(address), Telephony.Sms.DATE + " ASC")?.use { c ->
+                while(c.moveToNext()) out.add(Triple(c.getString(0).orEmpty(),c.getLong(1),c.getInt(2)))
+            }
+        } catch (_: SecurityException) { Toast.makeText(this, "SMS access is not available.", Toast.LENGTH_LONG).show() }
+        return out
+    }
+    private fun compose(address: String? = null) {
+        val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),0) }
+        val to=EditText(this).apply { hint="Phone number"; setSingleLine(true); setText(address.orEmpty()) }
+        val body=EditText(this).apply { hint="Write a message"; minLines=3; gravity=Gravity.TOP }
+        box.addView(to); box.addView(body)
+        AlertDialog.Builder(this).setTitle("New message").setView(box)
+            .setNegativeButton("Cancel",null).setPositiveButton("Send",null).show().also { dialog ->
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                    val dest=to.text.toString().trim(); val text=body.text.toString()
+                    if(dest.isBlank() || text.isBlank()) { Toast.makeText(this,"Enter a number and message.",Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+                    try {
+                        val manager=if(android.os.Build.VERSION.SDK_INT>=31) getSystemService(SmsManager::class.java) else @Suppress("DEPRECATION") SmsManager.getDefault()
+                        manager.sendTextMessage(dest,null,text,null,null)
+                        val values=ContentValues().apply { put(Telephony.Sms.ADDRESS,dest); put(Telephony.Sms.BODY,text); put(Telephony.Sms.DATE,System.currentTimeMillis()); put(Telephony.Sms.TYPE,Telephony.Sms.MESSAGE_TYPE_SENT); put(Telephony.Sms.READ,1) }
+                        contentResolver.insert(Telephony.Sms.Sent.CONTENT_URI,values)
+                        dialog.dismiss(); threadAddress=dest; render()
+                    } catch(e: Exception) { Toast.makeText(this,"Message could not be sent: ${e.message}",Toast.LENGTH_LONG).show() }
+                }
+            }
+    }
+}
