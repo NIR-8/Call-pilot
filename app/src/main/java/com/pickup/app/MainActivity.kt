@@ -614,6 +614,13 @@ class MainActivity : Activity() {
         setupCard = setup.parent as View
         statusBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         setup.addView(statusBox, lp(t = 6))
+        setup.addView(btn("Set CallPilot as default SMS app") {
+            val roles = getSystemService(RoleManager::class.java)
+            if (android.os.Build.VERSION.SDK_INT >= 29 && roles.isRoleAvailable(RoleManager.ROLE_SMS)) {
+                startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_SMS), 84)
+            } else Toast.makeText(this, "Android does not offer the default SMS role on this device.", Toast.LENGTH_LONG).show()
+        }, lp(t = 8))
+        setup.addView(btn("Open CallPilot Messages") { startActivity(Intent(this, SmsAppActivity::class.java)) }, lp(t = 6))
         space(setup, 6)
         val steps = listOf<Pair<String, () -> Unit>>(
             "1. Grant permissions" to {
@@ -1152,7 +1159,7 @@ class MainActivity : Activity() {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) startActivity(Intent(Intent.ACTION_CALL, uri))
             else startActivity(Intent(Intent.ACTION_DIAL, uri))
         }
-        if (requestCode == 1 || requestCode == 80) refreshStatus()
+        if (requestCode == 1 || requestCode == 80 || requestCode == 84) refreshStatus()
         if (requestCode == 80 && grantResults.any { it != PackageManager.PERMISSION_GRANTED }) {
             Toast.makeText(this, "Torch and Find my device need the Camera and Location permissions shown in Setup.", Toast.LENGTH_LONG).show()
         }
@@ -1231,6 +1238,7 @@ class MainActivity : Activity() {
             Triple(perm(Manifest.permission.CAMERA), "Torch control (Camera permission)", true),
             Triple(perm(Manifest.permission.ACCESS_FINE_LOCATION) || perm(Manifest.permission.ACCESS_COARSE_LOCATION), "Find my device (Location permission)", true),
             Triple(getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_CALL_SCREENING), "Call screening app", true),
+            Triple(android.os.Build.VERSION.SDK_INT >= 29 && getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_SMS), "Default SMS app (CallPilot inbox)", true),
             Triple(getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName), "Battery unrestricted", true),
             Triple(Settings.canDrawOverlays(this), "Display over other apps", true))
         statusBox.removeAllViews()
