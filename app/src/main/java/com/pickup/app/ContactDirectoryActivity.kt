@@ -37,6 +37,17 @@ class ContactDirectoryActivity : Activity() {
             if (e.id >= 0) startActivity(Intent(Intent.ACTION_EDIT, Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_URI, e.id.toString())))
             else if (e.phone.isNotBlank()) startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", e.phone, null)))
         }
+        list.setOnItemLongClickListener { _, _, position, _ ->
+            val e = entries.filter { it.name.lowercase().contains(search.text.toString().trim().lowercase()) || it.phone.contains(search.text.toString().trim()) }[position]
+            if (e.id >= 0) android.app.AlertDialog.Builder(this).setTitle("Delete contact?")
+                .setMessage("Delete ${e.name} using Android Contacts?")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Delete") { _, _ ->
+                    try { startActivity(Intent(Intent.ACTION_DELETE, Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_URI, e.id.toString()))) }
+                    catch (_: Exception) { Toast.makeText(this, "Could not open contact deletion.", Toast.LENGTH_SHORT).show() }
+                }.show()
+            true
+        }
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { render(s?.toString().orEmpty()) }
