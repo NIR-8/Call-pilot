@@ -67,15 +67,78 @@ class SmsAppActivity : Activity() {
             val list = ListView(this).apply { divider = null; dividerHeight = dp(8); selector = android.R.color.transparent }
             root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
             val rows = loadThreads()
-            list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1,
-                rows.map { it.first + "\n" + it.second })
+            list.adapter = object : android.widget.BaseAdapter() {
+                override fun getCount() = rows.size
+                override fun getItem(position: Int) = rows[position]
+                override fun getItemId(position: Int) = position.toLong()
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                    val row = LinearLayout(this@SmsAppActivity).apply {
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(13), dp(12), dp(13), dp(12))
+                        background = surface(Color.WHITE, 16)
+                    }
+                    val avatar = TextView(this@SmsAppActivity).apply {
+                        text = rows[position].first.firstOrNull()?.uppercase() ?: "?"
+                        gravity = Gravity.CENTER
+                        textSize = 17f
+                        setTextColor(teal)
+                        setTypeface(typeface, Typeface.BOLD)
+                        background = surface(Color.rgb(224, 244, 240), 24)
+                    }
+                    row.addView(avatar, LinearLayout.LayoutParams(dp(44), dp(44)))
+                    val info = LinearLayout(this@SmsAppActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(12), 0, 0, 0)
+                    }
+                    info.addView(TextView(this@SmsAppActivity).apply {
+                        text = rows[position].first
+                        textSize = 14f
+                        setTextColor(ink)
+                        setTypeface(typeface, Typeface.BOLD)
+                    })
+                    info.addView(TextView(this@SmsAppActivity).apply {
+                        text = rows[position].second
+                        textSize = 12f
+                        setTextColor(muted)
+                        maxLines = 2
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                    })
+                    row.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
+                    row.addView(TextView(this@SmsAppActivity).apply {
+                        text = "›"; textSize = 24f; setTextColor(teal)
+                    })
+                    return row
+                }
+            }
             list.setOnItemClickListener { _, _, position, _ -> threadAddress = rows[position].first; render() }
         } else {
             val list = ListView(this).apply { divider = null; dividerHeight = dp(8); selector = android.R.color.transparent }
             root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
             val rows = loadMessages(threadAddress!!)
-            list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1,
-                rows.map { (body, date, type) -> (if (type == Telephony.Sms.MESSAGE_TYPE_INBOX) "← " else "→ ") + body + "\n" + DateFormat.getDateTimeInstance().format(Date(date)) })
+            list.adapter = object : android.widget.BaseAdapter() {
+                override fun getCount() = rows.size
+                override fun getItem(position: Int) = rows[position]
+                override fun getItemId(position: Int) = position.toLong()
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                    val item = rows[position]
+                    val outgoing = item.third != Telephony.Sms.MESSAGE_TYPE_INBOX
+                    val wrap = LinearLayout(this@SmsAppActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = if (outgoing) Gravity.END else Gravity.START
+                        setPadding(dp(3), dp(2), dp(3), dp(2))
+                    }
+                    val bubble = TextView(this@SmsAppActivity).apply {
+                        text = item.first + "\n" + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(item.second))
+                        textSize = 13f
+                        setTextColor(if (outgoing) Color.WHITE else ink)
+                        setPadding(dp(13), dp(10), dp(13), dp(8))
+                        maxWidth = (resources.displayMetrics.widthPixels * .78f).toInt()
+                        background = surface(if (outgoing) teal else Color.WHITE, 16)
+                    }
+                    wrap.addView(bubble, ViewGroup.LayoutParams(-2, -2))
+                    return wrap
+                }
+            }
             if (rows.isNotEmpty()) list.setSelection(rows.size - 1)
             root.addView(button("Reply   ↗") { compose(threadAddress) }, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(10) })
         }
