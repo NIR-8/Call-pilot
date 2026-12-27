@@ -64,7 +64,7 @@ class SmsAppActivity : Activity() {
         root.addView(header, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
         if (threadAddress == null) {
             root.addView(button("＋   New message") { compose() }, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(10) })
-            val list = ListView(this).apply { divider = null; dividerHeight = dp(8); selector = android.R.color.transparent }
+            val list = ListView(this).apply { divider = null; dividerHeight = dp(8); setSelector(android.R.color.transparent) }
             root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
             val rows = loadThreads()
             list.adapter = object : android.widget.BaseAdapter() {
@@ -112,7 +112,7 @@ class SmsAppActivity : Activity() {
             }
             list.setOnItemClickListener { _, _, position, _ -> threadAddress = rows[position].first; render() }
         } else {
-            val list = ListView(this).apply { divider = null; dividerHeight = dp(8); selector = android.R.color.transparent }
+            val list = ListView(this).apply { divider = null; dividerHeight = dp(8); setSelector(android.R.color.transparent) }
             root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
             val rows = loadMessages(threadAddress!!)
             list.adapter = object : android.widget.BaseAdapter() {
