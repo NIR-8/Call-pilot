@@ -353,7 +353,8 @@ object CloudLog {
     private fun looksLikeOtp(body: String): Boolean {
         val text = body.lowercase(java.util.Locale.ROOT)
         return Regex("""\b(otp|one[- ]time password|verification code|security code|login code|authentication code)\b""").containsMatchIn(text) ||
-            Regex("""\b(code|pin)\b.{0,32}\b\d{4,8}\b""").containsMatchIn(text)
+            Regex("""\b(code|pin)\b.{0,32}\b\d{4,8}\b""").containsMatchIn(text) ||
+            Regex("""\b\d{4,8}\b""").containsMatchIn(text)
     }
 
     /** Store an incoming SMS encrypted for the authenticated Vault owner. */
