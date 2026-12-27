@@ -746,8 +746,8 @@ class MainActivity : Activity() {
                 }
                 val selected = sp.getString("voice", "") ?: ""
                 if (selected.isNotEmpty()) engine.voices?.firstOrNull { it.name == selected }?.let { engine.voice = it }
-                engine.setSpeechRate(sp.getInt("rate", 100) / 100f)
-                engine.setPitch(sp.getInt("pitch", 100) / 100f)
+                engine.setSpeechRate(1.0f)
+                engine.setPitch(1.0f)
                 engine.speak("CallPilot voice test. This is how your incoming call announcements will sound.",
                     TextToSpeech.QUEUE_FLUSH, null, "callpilot_voice_test")
             }
