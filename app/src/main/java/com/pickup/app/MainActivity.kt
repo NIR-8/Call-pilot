@@ -187,7 +187,7 @@ class MainActivity : Activity() {
             setPadding(dp(14), 0, dp(14), 0); background = shape(cBg, 12, 1, cLine)
         }
         val phonePass = EditText(this).apply {
-            hint = "Firebase phone@calls.nir8.invalid password"; setSingleLine(true)
+            hint = "Firebase phone@calls.nir8.in password"; setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setPadding(dp(14), 0, dp(14), 0); background = shape(cBg, 12, 1, cLine)
         }
@@ -286,7 +286,7 @@ class MainActivity : Activity() {
         page.addView(TextView(this).apply { text = "Use the same Vault ID and password as your other NIR8 apps to connect supported app data."; textSize = 15f; setTextColor(cText); setPadding(0, 0, 0, dp(24)) })
         val user = EditText(this).apply { hint = "Vault user ID"; setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS }
         val pass = EditText(this).apply { hint = "Vault password"; setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD }
-        val phonePass = EditText(this).apply { hint = "Firebase phone@calls.nir8.invalid password"; setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD }
+        val phonePass = EditText(this).apply { hint = "Firebase phone@calls.nir8.in password"; setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD }
         page.addView(user, LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(12) })
         page.addView(pass, LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(12) })
         page.addView(phonePass, LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(18) })
@@ -869,7 +869,7 @@ class MainActivity : Activity() {
         }
         cl.addView(vaultId, lp(t = 8))
         cl.addView(vaultPassword, lp(t = 8))
-        cl.addView(tv("Create or reset phone@calls.nir8.invalid in Firebase Authentication. Enter that account's password below; the Vault admin password is used only for setup/migration.", 12f, cMuted), lp(t = 8))
+        cl.addView(tv("Create or reset phone@calls.nir8.in in Firebase Authentication. Enter that account's password below; the Vault admin password is used only for setup/migration.", 12f, cMuted), lp(t = 8))
         cl.addView(phoneAccountPassword, lp(t = 6))
         val clInfo = tv("", 12f, cMuted)
         cl.addView(clInfo, lp(t = 6))
