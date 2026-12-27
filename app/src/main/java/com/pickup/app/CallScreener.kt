@@ -24,6 +24,7 @@ class CallScreener : CallScreeningService() {
     private fun ringOut() = Store.flag(this, "ringout", true)
 
     /** Never speak over a silent/vibrate phone or while Android Do Not Disturb is active. */
+    // Keep this check fail-closed: if the device's audio policy cannot be read, preserve ringing only.
     private fun announcementAllowed(): Boolean {
         return try {
             val audio = getSystemService(AudioManager::class.java)
