@@ -188,8 +188,14 @@ class MainActivity : Activity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setPadding(dp(14), 0, dp(14), 0); background = shape(cBg, 12, 1, cLine)
         }
+        val phonePass = EditText(this).apply {
+            hint = "Firebase phone@calls.nir8.invalid password"; setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setPadding(dp(14), 0, dp(14), 0); background = shape(cBg, 12, 1, cLine)
+        }
         card.addView(user, LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(10) })
-        card.addView(pass, LinearLayout.LayoutParams(-1, dp(52)))
+        card.addView(pass, LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(10) })
+        card.addView(phonePass, LinearLayout.LayoutParams(-1, dp(52)))
         page.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
 
         val signIn = Button(this).apply { text = "Sign in & sync securely"; isAllCaps = false; textSize = 15f }
@@ -197,12 +203,13 @@ class MainActivity : Activity() {
         signIn.setOnClickListener {
             val id = user.text.toString().trim()
             val password = pass.text.toString()
-            if (id.isBlank() || password.isBlank()) {
-                Toast.makeText(this, "Enter your OneVault ID and password.", Toast.LENGTH_SHORT).show()
+            val phonePassword = phonePass.text.toString()
+            if (id.isBlank() || password.isBlank() || phonePassword.isBlank()) {
+                Toast.makeText(this, "Enter Vault credentials and the separate phone-service password.", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             signIn.isEnabled = false; signIn.text = "Connecting…"
-            CloudLog.setupVault(this, id, password) { ok, result ->
+            CloudLog.setupVault(this, id, password, phonePassword) { ok, result ->
                 runOnUiThread {
                     Toast.makeText(this, result, Toast.LENGTH_LONG).show()
                     if (ok) {
@@ -281,17 +288,20 @@ class MainActivity : Activity() {
         page.addView(TextView(this).apply { text = "Use the same Vault ID and password as your other NIR8 apps to connect supported app data."; textSize = 15f; setTextColor(cText); setPadding(0, 0, 0, dp(24)) })
         val user = EditText(this).apply { hint = "Vault user ID"; setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS }
         val pass = EditText(this).apply { hint = "Vault password"; setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD }
+        val phonePass = EditText(this).apply { hint = "Firebase phone@calls.nir8.invalid password"; setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD }
         page.addView(user, LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(12) })
-        page.addView(pass, LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(18) })
+        page.addView(pass, LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(12) })
+        page.addView(phonePass, LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(18) })
         val connect = Button(this).apply { text = "Connect & sync"; isAllCaps = false }
         page.addView(connect, LinearLayout.LayoutParams(-1, dp(54)).apply { bottomMargin = dp(10) })
         page.addView(Button(this).apply { text = "Create a new Vault ID"; isAllCaps = false; setOnClickListener { dialog.dismiss(); showVaultRegistration() } }, LinearLayout.LayoutParams(-1, dp(50)))
         connect.setOnClickListener {
             val id = user.text.toString().trim()
             val password = pass.text.toString()
-            if (id.isBlank() || password.isBlank()) { Toast.makeText(this, "Enter your Vault ID and password.", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+            val phonePassword = phonePass.text.toString()
+            if (id.isBlank() || password.isBlank() || phonePassword.isBlank()) { Toast.makeText(this, "Enter Vault credentials and the separate phone-service password.", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
             connect.isEnabled = false; connect.text = "Connecting…"
-            CloudLog.setupVault(this, id, password) { ok, result ->
+            CloudLog.setupVault(this, id, password, phonePassword) { ok, result ->
                 runOnUiThread {
                     connect.isEnabled = true
                     Toast.makeText(this, result, Toast.LENGTH_LONG).show()
