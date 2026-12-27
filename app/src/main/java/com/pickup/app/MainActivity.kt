@@ -1022,7 +1022,44 @@ class MainActivity : Activity() {
             v.setPadding(0, ins.systemWindowInsetTop, 0, ins.systemWindowInsetBottom)
             ins
         }
-        setContentView(scroll)
+        // iPhone-inspired persistent icon dock: keep the four everyday destinations one tap away.
+        val dock = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(7), dp(8), dp(7))
+            background = shape(Color.WHITE, 22, 1, Color.parseColor("#E7ECEC"))
+            elevation = dp(8).toFloat()
+        }
+        fun dockItem(iconRes: Int, title: String, selected: Boolean = false, action: () -> Unit) {
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                isClickable = true
+                isFocusable = true
+                contentDescription = title
+                setOnClickListener { action() }
+                setPadding(dp(5), dp(3), dp(5), dp(3))
+            }
+            val icon = ImageView(this).apply {
+                setImageResource(iconRes)
+                imageTintList = ColorStateList.valueOf(if (selected) cPrimary else cMuted)
+            }
+            item.addView(icon, LinearLayout.LayoutParams(dp(25), dp(25)))
+            item.addView(tv(title, 9f, if (selected) cPrimary else cMuted, selected), lp(t = 2))
+            dock.addView(item, LinearLayout.LayoutParams(0, dp(48), 1f))
+        }
+        val shell = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(cBg)
+            setPadding(dp(10), 0, dp(10), dp(5))
+        }
+        shell.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        dockItem(android.R.drawable.ic_menu_view, "Home", true) { scroll.smoothScrollTo(0, 0) }
+        dockItem(android.R.drawable.sym_action_call, "Phone") { startActivity(Intent(this, DialerActivity::class.java)) }
+        dockItem(android.R.drawable.ic_menu_myplaces, "Contacts") { startActivity(Intent(this, ContactDirectoryActivity::class.java)) }
+        dockItem(android.R.drawable.ic_dialog_email, "Messages") { startActivity(Intent(this, SmsAppActivity::class.java)) }
+        shell.addView(dock, LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(5) })
+        setContentView(shell)
         try {
             if (android.os.Build.VERSION.SDK_INT >= 30) {
                 val f = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
