@@ -53,6 +53,26 @@ object Notifier {
             (Build.VERSION.SDK_INT < 26 || nm.getNotificationChannel(CH)?.importance != NotificationManager.IMPORTANCE_NONE)
     } catch (_: Exception) { false }
 
+    fun mmsUnsupported(c: Context) {
+        try {
+            val manager = c.getSystemService(NotificationManager::class.java)
+            val channelId = "callpilot_mms_warning"
+            if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
+                NotificationChannel(channelId, "MMS compatibility", NotificationManager.IMPORTANCE_HIGH))
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val pending = PendingIntent.getActivity(c, 6151, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val n = NotificationCompat.Builder(c, channelId)
+                .setSmallIcon(android.R.drawable.sym_action_email)
+                .setContentTitle("MMS received — open your Messages app")
+                .setContentText("CallPilot cannot decode or store MMS yet. Your system Messages app remains responsible for it.")
+                .setContentIntent(pending).setAutoCancel(true)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE).build()
+            manager.notify(6151, n)
+        } catch (_: Exception) { }
+    }
+
     fun remoteSmsQueued(c: Context, number: String) {
         try {
             val manager = c.getSystemService(NotificationManager::class.java)
