@@ -53,6 +53,21 @@ object Notifier {
             (Build.VERSION.SDK_INT < 26 || nm.getNotificationChannel(CH)?.importance != NotificationManager.IMPORTANCE_NONE)
     } catch (_: Exception) { false }
 
+    fun remoteSmsQueued(c: Context, number: String) {
+        try {
+            val manager = c.getSystemService(NotificationManager::class.java)
+            val channelId = "callpilot_remote_sms"
+            if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
+                NotificationChannel(channelId, "Remote SMS activity", NotificationManager.IMPORTANCE_DEFAULT))
+            val n = NotificationCompat.Builder(c, channelId)
+                .setSmallIcon(android.R.drawable.sym_action_email)
+                .setContentTitle("CallPilot sent a remote SMS")
+                .setContentText("A message was queued for " + number)
+                .setAutoCancel(true).build()
+            manager.notify(59001, n)
+        } catch (_: Exception) { }
+    }
+
     fun newSms(c: Context, address: String) {
         try {
             val manager = c.getSystemService(NotificationManager::class.java)
