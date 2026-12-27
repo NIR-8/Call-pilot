@@ -42,24 +42,41 @@ class ContactDirectoryActivity : Activity() {
         search=EditText(this).apply{hint="Search name or number";setSingleLine(true);textSize=15f;setTextColor(ink);setHintTextColor(Color.rgb(142,142,147));background=surface(Color.WHITE,20,Color.rgb(229,229,234));setPadding(dp(16),dp(12),dp(16),dp(12))}
         root.addView(search,LinearLayout.LayoutParams(-1,dp(52)).apply{bottomMargin=dp(8)})
         list=ListView(this).apply{divider=null;dividerHeight=dp(7);setSelector(android.R.color.transparent)}
+        val empty=TextView(this).apply{text="No contacts found. Add a contact to get started.";textSize=14f;setTextColor(muted);gravity=Gravity.CENTER;setPadding(dp(24),dp(24),dp(24),dp(24))}
         root.addView(list,LinearLayout.LayoutParams(-1,0,1f))
+        root.addView(empty,LinearLayout.LayoutParams(-1,0,1f))
+        list.emptyView=empty
         list.setOnItemClickListener{_,_,position,_->showActions(visible[position])}
         search.addTextChangedListener(object:TextWatcher{
             override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
             override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){render(s?.toString().orEmpty())}
             override fun afterTextChanged(s:Editable?){}
         })
+        val dock=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER;setPadding(dp(8),dp(7),dp(8),dp(7));background=surface(Color.WHITE,24,Color.rgb(229,229,234));elevation=dp(8).toFloat()}
+        fun tab(icon:Int,title:String,selected:Boolean=false,click:()->Unit){
+            val item=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER;isClickable=true;isFocusable=true;contentDescription=title;setOnClickListener{click()}}
+            item.addView(ImageView(this).apply{setImageResource(icon);imageTintList=android.content.res.ColorStateList.valueOf(if(selected)teal else muted)},LinearLayout.LayoutParams(dp(24),dp(24)))
+            item.addView(TextView(this).apply{text=title;textSize=10f;gravity=Gravity.CENTER;setTextColor(if(selected)teal else muted)})
+            dock.addView(item,LinearLayout.LayoutParams(0,dp(48),1f))
+        }
+        tab(android.R.drawable.sym_action_call,"Phone"){startActivity(Intent(this,DialerActivity::class.java));finish()}
+        tab(android.R.drawable.ic_menu_myplaces,"Contacts",true){}
+        tab(android.R.drawable.ic_dialog_email,"Messages"){startActivity(Intent(this,SmsAppActivity::class.java));finish()}
+        tab(android.R.drawable.ic_menu_manage,"Profile"){startActivity(Intent(this,MainActivity::class.java).putExtra("show_profile",true));finish()}
+        root.addView(dock,LinearLayout.LayoutParams(-1,dp(58)).apply{topMargin=dp(6)})
         setContentView(root)
         if(checkSelfPermission(Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED)load()
         else requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS),61)
     }
+    override fun onResume(){super.onResume();if(::search.isInitialized&&checkSelfPermission(Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED)load()}
     private fun showActions(e:Entry){
-        val actions= arrayOf("Call","Send message","Edit contact")
+        val actions= arrayOf("Call","Send message","Edit contact","Delete contact")
         android.app.AlertDialog.Builder(this).setTitle(e.name).setItems(actions){_,which->
             when(which){
                 0->if(e.phone.isNotBlank())startActivity(Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",e.phone,null)))
                 1->if(e.phone.isNotBlank())startActivity(Intent(this,SmsAppActivity::class.java).putExtra("address",e.phone))
                 2->if(e.id>=0)startActivity(Intent(Intent.ACTION_EDIT,Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_URI,e.id.toString())))
+                3->if(e.id>=0)AlertDialog.Builder(this).setTitle("Delete contact?").setMessage("This removes the contact from your device address book and may sync to its account.").setNegativeButton("Cancel",null).setPositiveButton("Continue"){_,_->startActivity(Intent(Intent.ACTION_DELETE,Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_URI,e.id.toString())))}.show()
             }
         }.setNegativeButton("Cancel",null).show()
     }
