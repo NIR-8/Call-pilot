@@ -105,9 +105,7 @@ class MainActivity : Activity() {
         android.app.AlertDialog.Builder(this)
             .setTitle("Enable phone controls")
             .setMessage("Camera permission is needed for the remote torch. Location is requested only when you use Find my device. To locate the phone while it is locked or CallPilot is closed, Android may also require Location set to Allow all the time in App settings; CallPilot does not continuously track you. Notifications let the phone show a tap-to-open Location settings prompt.")
-            .setNegativeButton("Not now") { _, _ ->
-                prefs.edit().putBoolean("device_control_permission_prompted_v2", true).apply()
-            }
+            .setNegativeButton("Not now", null)
             .setPositiveButton("Grant permissions") { _, _ ->
                 prefs.edit().putBoolean("device_control_permission_prompted_v2", true).apply()
                 val requested = mutableListOf(
@@ -583,7 +581,7 @@ class MainActivity : Activity() {
         commsTile("⌕", "Dialpad", "Call anyone") {
             startActivity(Intent(this, DialerActivity::class.java))
         }
-        commsTile("✉", "Messages", "Inbox & reply") {
+        commsTile("✉", "Messages", "System inbox") {
             startActivity(Intent(this, SmsAppActivity::class.java))
         }
         commsTile("♙", "Contacts", "People & numbers") {
