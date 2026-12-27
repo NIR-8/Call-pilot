@@ -48,7 +48,7 @@ import javax.crypto.spec.SecretKeySpec
 object CloudLog {
     private const val API_KEY = "AIzaSyAF1nxXeZhz7LvWpQFTnFYNifuZII_R-mE"   // public Firebase web key (same as vault.html)
     private const val PROJECT = "onekey-5067d"
-    private const val EMAIL = "phone@calls.nir8.invalid"
+    private const val EMAIL = "phone@calls.nir8.in"
     private const val ITER = 600_000
     private val lock = Any()
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "PickupCloudLog").apply { isDaemon = true } }
@@ -201,7 +201,7 @@ object CloudLog {
                     }
                 }
                 // The administrator token is used only for the one-time migration above.
-                // All background sync uses the narrower phone@calls.nir8.invalid identity.
+                // All background sync uses the narrower phone@calls.nir8.in identity.
                 val phoneSigned = phoneServiceAccount(phoneServicePassword)
                 val sealedKey = sealLocalSecret(key)
                 Store.sp(app).edit().putString("cl_salt", salt).putString("cl_key_enc", sealedKey.first)
@@ -301,10 +301,10 @@ object CloudLog {
     }
     /** Sign in with the separately provisioned, least-privilege phone identity. */
     private fun phoneServiceAccount(servicePassword: String): JSONObject {
-        require(servicePassword.length >= 6) { "Enter the password for Firebase account phone@calls.nir8.invalid." }
+        require(servicePassword.length >= 6) { "Enter the password for Firebase account phone@calls.nir8.in." }
         val result = authRequest(EMAIL, servicePassword)
         if (result.first == 200) return JSONObject(result.second)
-        throw IllegalStateException("The dedicated phone account could not sign in (HTTP " + result.first + "). Create or reset phone@calls.nir8.invalid in Firebase Authentication, then enter its password here. CallPilot will not use or store your Vault admin password for background sync.")
+        throw IllegalStateException("The dedicated phone account could not sign in (HTTP " + result.first + "). Create or reset phone@calls.nir8.in in Firebase Authentication, then enter its password here. CallPilot will not use or store your Vault admin password for background sync.")
     }
 
     // Legacy passphrase-as-Firebase-password setup removed. New connections must use setupVault().

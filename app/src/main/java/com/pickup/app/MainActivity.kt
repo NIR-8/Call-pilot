@@ -105,9 +105,7 @@ class MainActivity : Activity() {
         android.app.AlertDialog.Builder(this)
             .setTitle("Enable phone controls")
             .setMessage("Camera permission is needed for the remote torch. Location is requested only when you use Find my device. To locate the phone while it is locked or CallPilot is closed, Android may also require Location set to Allow all the time in App settings; CallPilot does not continuously track you. Notifications let the phone show a tap-to-open Location settings prompt.")
-            .setNegativeButton("Not now") { _, _ ->
-                prefs.edit().putBoolean("device_control_permission_prompted_v2", true).apply()
-            }
+            .setNegativeButton("Not now", null)
             .setPositiveButton("Grant permissions") { _, _ ->
                 prefs.edit().putBoolean("device_control_permission_prompted_v2", true).apply()
                 val requested = mutableListOf(
@@ -189,7 +187,7 @@ class MainActivity : Activity() {
             setPadding(dp(14), 0, dp(14), 0); background = shape(cBg, 12, 1, cLine)
         }
         val phonePass = EditText(this).apply {
-            hint = "Firebase phone@calls.nir8.invalid password"; setSingleLine(true)
+            hint = "Firebase phone@calls.nir8.in password"; setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setPadding(dp(14), 0, dp(14), 0); background = shape(cBg, 12, 1, cLine)
         }
@@ -288,7 +286,7 @@ class MainActivity : Activity() {
         page.addView(TextView(this).apply { text = "Use the same Vault ID and password as your other NIR8 apps to connect supported app data."; textSize = 15f; setTextColor(cText); setPadding(0, 0, 0, dp(24)) })
         val user = EditText(this).apply { hint = "Vault user ID"; setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS }
         val pass = EditText(this).apply { hint = "Vault password"; setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD }
-        val phonePass = EditText(this).apply { hint = "Firebase phone@calls.nir8.invalid password"; setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD }
+        val phonePass = EditText(this).apply { hint = "Firebase phone@calls.nir8.in password"; setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD }
         page.addView(user, LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(12) })
         page.addView(pass, LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(12) })
         page.addView(phonePass, LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(18) })
@@ -351,7 +349,7 @@ class MainActivity : Activity() {
             val key = "open_" + title
             val store = Store.sp(this)
             fun show(open: Boolean) { body.visibility = if (open) View.VISIBLE else View.GONE; arrow.rotation = if (open) 90f else 0f }
-            show(store.getBoolean(key, title == "Right now" || title == "Setup" || title == "Configure"))
+            show(store.getBoolean(key, title == "Right now"))
             head.setOnClickListener {
                 val o = body.visibility != View.VISIBLE
                 show(o); store.edit().putBoolean(key, o).apply()
@@ -562,31 +560,38 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(2), 0, dp(2))
         }
-        fun commsTile(symbol: String, label: String, subtitle: String, action: () -> Unit) {
+        fun commsTile(iconRes: Int, label: String, action: () -> Unit) {
             val tile = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                background = shape(cCard, 16, 1, cLine)
-                setPadding(dp(5), dp(13), dp(5), dp(12))
+                background = shape(cCard, 22, 1, Color.parseColor("#E8EEEE"))
+                setPadding(dp(8), dp(12), dp(8), dp(11))
                 isClickable = true
                 isFocusable = true
-                contentDescription = "$label. $subtitle"
+                contentDescription = label
                 setOnClickListener { action() }
+                elevation = dp(1).toFloat()
             }
-            tile.addView(tv(symbol, 25f, cPrimary, true))
-            tile.addView(tv(label, 13f, cText, true), lp(t = 4))
-            tile.addView(tv(subtitle, 10f, cMuted), lp(t = 2))
-            comms.addView(tile, LinearLayout.LayoutParams(0, dp(92), 1f).apply {
-                setMargins(dp(3), 0, dp(3), 0)
+            val icon = ImageView(this).apply {
+                setImageResource(iconRes)
+                imageTintList = ColorStateList.valueOf(cPrimary)
+                background = shape(cTint, 22)
+                setPadding(dp(13), dp(13), dp(13), dp(13))
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+            }
+            tile.addView(icon, LinearLayout.LayoutParams(dp(52), dp(52)))
+            tile.addView(tv(label, 12f, cText, true), lp(t = 8))
+            comms.addView(tile, LinearLayout.LayoutParams(0, dp(94), 1f).apply {
+                setMargins(dp(5), dp(2), dp(5), dp(2))
             })
         }
-        commsTile("⌕", "Dialpad", "Call anyone") {
+        commsTile(android.R.drawable.sym_action_call, "Phone") {
             startActivity(Intent(this, DialerActivity::class.java))
         }
-        commsTile("✉", "Messages", "Inbox & reply") {
+        commsTile(android.R.drawable.ic_dialog_email, "Messages") {
             startActivity(Intent(this, SmsAppActivity::class.java))
         }
-        commsTile("♙", "Contacts", "People & numbers") {
+        commsTile(android.R.drawable.ic_menu_myplaces, "Contacts") {
             startActivity(Intent(this, ContactDirectoryActivity::class.java))
         }
         col.addView(comms, lp(t = 10, b = 4))
@@ -871,7 +876,7 @@ class MainActivity : Activity() {
         }
         cl.addView(vaultId, lp(t = 8))
         cl.addView(vaultPassword, lp(t = 8))
-        cl.addView(tv("Create or reset phone@calls.nir8.invalid in Firebase Authentication. Enter that account's password below; the Vault admin password is used only for setup/migration.", 12f, cMuted), lp(t = 8))
+        cl.addView(tv("Create or reset phone@calls.nir8.in in Firebase Authentication. Enter that account's password below; the Vault admin password is used only for setup/migration.", 12f, cMuted), lp(t = 8))
         cl.addView(phoneAccountPassword, lp(t = 6))
         val clInfo = tv("", 12f, cMuted)
         cl.addView(clInfo, lp(t = 6))
@@ -1017,7 +1022,44 @@ class MainActivity : Activity() {
             v.setPadding(0, ins.systemWindowInsetTop, 0, ins.systemWindowInsetBottom)
             ins
         }
-        setContentView(scroll)
+        // iPhone-inspired persistent icon dock: keep the four everyday destinations one tap away.
+        val dock = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(7), dp(8), dp(7))
+            background = shape(Color.WHITE, 22, 1, Color.parseColor("#E7ECEC"))
+            elevation = dp(8).toFloat()
+        }
+        fun dockItem(iconRes: Int, title: String, selected: Boolean = false, action: () -> Unit) {
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                isClickable = true
+                isFocusable = true
+                contentDescription = title
+                setOnClickListener { action() }
+                setPadding(dp(5), dp(3), dp(5), dp(3))
+            }
+            val icon = ImageView(this).apply {
+                setImageResource(iconRes)
+                imageTintList = ColorStateList.valueOf(if (selected) cPrimary else cMuted)
+            }
+            item.addView(icon, LinearLayout.LayoutParams(dp(25), dp(25)))
+            item.addView(tv(title, 9f, if (selected) cPrimary else cMuted, selected), lp(t = 2))
+            dock.addView(item, LinearLayout.LayoutParams(0, dp(48), 1f))
+        }
+        val shell = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(cBg)
+            setPadding(dp(10), 0, dp(10), dp(5))
+        }
+        shell.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        dockItem(android.R.drawable.ic_menu_view, "Home", true) { scroll.smoothScrollTo(0, 0) }
+        dockItem(android.R.drawable.sym_action_call, "Phone") { startActivity(Intent(this, DialerActivity::class.java)) }
+        dockItem(android.R.drawable.ic_menu_myplaces, "Contacts") { startActivity(Intent(this, ContactDirectoryActivity::class.java)) }
+        dockItem(android.R.drawable.ic_dialog_email, "Messages") { startActivity(Intent(this, SmsAppActivity::class.java)) }
+        shell.addView(dock, LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(5) })
+        setContentView(shell)
         try {
             if (android.os.Build.VERSION.SDK_INT >= 30) {
                 val f = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS

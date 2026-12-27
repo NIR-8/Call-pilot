@@ -33,11 +33,14 @@ class ContactDirectoryActivity : Activity() {
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(16),dp(18),dp(12));setBackgroundColor(Color.rgb(244,248,248))}
-        root.addView(TextView(this).apply{text="Contacts";textSize=27f;setTextColor(ink);setTypeface(null,Typeface.BOLD)})
+        val heading=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
+        heading.addView(TextView(this).apply{text="Contacts";textSize=28f;setTextColor(ink);setTypeface(null,Typeface.BOLD)},LinearLayout.LayoutParams(0,-2,1f))
+        val add=ImageView(this).apply{setImageResource(android.R.drawable.ic_input_add);imageTintList=android.content.res.ColorStateList.valueOf(Color.WHITE);background=surface(teal,24);setPadding(dp(13),dp(13),dp(13),dp(13));contentDescription="Add contact";isClickable=true;setOnClickListener{startActivity(Intent(Intent.ACTION_INSERT,ContactsContract.Contacts.CONTENT_URI))}}
+        heading.addView(add,LinearLayout.LayoutParams(dp(48),dp(48)))
+        root.addView(heading)
         root.addView(TextView(this).apply{text="Your people, one tap away";textSize=12f;setTextColor(muted)},LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(14)})
-        search=EditText(this).apply{hint="Search name or number";setSingleLine(true);textSize=15f;setTextColor(ink);setHintTextColor(Color.rgb(160,176,180));background=surface(Color.WHITE,16,Color.rgb(226,235,235));setPadding(dp(14),dp(12),dp(14),dp(12))}
-        root.addView(search,LinearLayout.LayoutParams(-1,dp(52)))
-        root.addView(Button(this).apply{text="＋   Add contact";isAllCaps=false;setTextColor(Color.WHITE);background=surface(teal,18);setOnClickListener{startActivity(Intent(Intent.ACTION_INSERT,ContactsContract.Contacts.CONTENT_URI))}},LinearLayout.LayoutParams(-1,dp(48)).apply{topMargin=dp(9);bottomMargin=dp(10)})
+        search=EditText(this).apply{hint="Search name or number";setSingleLine(true);textSize=15f;setTextColor(ink);setHintTextColor(Color.rgb(160,176,180));background=surface(Color.WHITE,20,Color.rgb(226,235,235));setPadding(dp(16),dp(12),dp(16),dp(12))}
+        root.addView(search,LinearLayout.LayoutParams(-1,dp(52)).apply{bottomMargin=dp(8)})
         list=ListView(this).apply{divider=null;dividerHeight=dp(7);setSelector(android.R.color.transparent)}
         root.addView(list,LinearLayout.LayoutParams(-1,0,1f))
         list.setOnItemClickListener{_,_,position,_->showActions(visible[position])}

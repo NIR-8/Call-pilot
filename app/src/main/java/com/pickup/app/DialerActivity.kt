@@ -32,6 +32,11 @@ class DialerActivity : Activity() {
         setTextColor(if(primary) Color.WHITE else teal); background=surface(if(primary) teal else Color.WHITE,24,if(primary) 0 else Color.rgb(220,232,232))
         isClickable=true; isFocusable=true; setPadding(dp(18),dp(13),dp(18),dp(13)); setOnClickListener{onClick()}
     }
+    private fun iconAction(iconRes:Int, description:String, onClick:()->Unit)=ImageView(this).apply {
+        setImageResource(iconRes); imageTintList=android.content.res.ColorStateList.valueOf(teal)
+        contentDescription=description; background=surface(Color.WHITE,24,Color.rgb(220,232,232))
+        setPadding(dp(13),dp(13),dp(13),dp(13)); isClickable=true; isFocusable=true; setOnClickListener{onClick()}
+    }
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
         window.statusBarColor=Color.rgb(244,248,248); window.navigationBarColor=Color.rgb(244,248,248)
@@ -49,12 +54,12 @@ class DialerActivity : Activity() {
         header.addView(LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}.also{
             it.addView(label("Phone",27f,ink,true)); it.addView(label("Calls, recents and dialpad",12f,muted))
         },LinearLayout.LayoutParams(0,-2,1f))
-        header.addView(action("Contacts"){openContacts()})
+        header.addView(iconAction(android.R.drawable.ic_menu_myplaces,"Open contacts"){openContacts()},LinearLayout.LayoutParams(dp(48),dp(48)))
         root.addView(header)
         root.addView(number,LinearLayout.LayoutParams(-1,dp(68)).apply{topMargin=dp(18);bottomMargin=dp(12)})
         val controls=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
-        controls.addView(action("Clear"){number.text.clear()},LinearLayout.LayoutParams(0,dp(42),1f).apply{rightMargin=dp(5)})
-        controls.addView(action("⌫ Delete"){if(number.text.isNotEmpty()) number.text.delete(number.text.length-1,number.text.length)},LinearLayout.LayoutParams(0,dp(42),1f).apply{leftMargin=dp(5)})
+        controls.addView(iconAction(android.R.drawable.ic_menu_close_clear_cancel,"Clear number"){number.text.clear()},LinearLayout.LayoutParams(dp(46),dp(46)).apply{rightMargin=dp(8)})
+        controls.addView(iconAction(android.R.drawable.ic_input_delete,"Delete last digit"){if(number.text.isNotEmpty()) number.text.delete(number.text.length-1,number.text.length)},LinearLayout.LayoutParams(dp(46),dp(46)))
         root.addView(controls)
         val grid=GridLayout(this).apply{columnCount=3;useDefaultMargins=false}
         val keys=listOf("1","2","3","4","5","6","7","8","9","*","0","#")
@@ -66,7 +71,14 @@ class DialerActivity : Activity() {
             grid.addView(key,GridLayout.LayoutParams().apply{width=0;height=dp(54);columnSpec=GridLayout.spec(GridLayout.UNDEFINED,1f);setMargins(dp(4),dp(4),dp(4),dp(4))})
         }
         root.addView(grid,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(5)})
-        root.addView(action("●   Call"){placeCall()},LinearLayout.LayoutParams(-1,dp(52)).apply{topMargin=dp(8)})
+        val callButton=ImageView(this).apply {
+            setImageResource(android.R.drawable.sym_action_call)
+            imageTintList=android.content.res.ColorStateList.valueOf(Color.WHITE)
+            background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.rgb(48,190,105))}
+            setPadding(dp(17),dp(17),dp(17),dp(17)); contentDescription="Place call"
+            isClickable=true; isFocusable=true; setOnClickListener{placeCall()}
+        }
+        root.addView(callButton,LinearLayout.LayoutParams(dp(64),dp(64)).apply{gravity=Gravity.CENTER_HORIZONTAL;topMargin=dp(12)})
         root.addView(label("RECENT CALLS",11f,muted,true).apply{letterSpacing=.12f},LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(18);bottomMargin=dp(5)})
         val recents=ListView(this).apply{divider=null;dividerHeight=0;setSelector(android.R.color.transparent)}
         root.addView(recents,LinearLayout.LayoutParams(-1,0,1f))
@@ -79,7 +91,7 @@ class DialerActivity : Activity() {
                 val row=LinearLayout(this@DialerActivity).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(dp(12),dp(9),dp(12),dp(9));background=surface(Color.WHITE,14)}
                 val info=LinearLayout(this@DialerActivity).apply{orientation=LinearLayout.VERTICAL}
                 info.addView(label(rows[position].second,14f,ink,true));info.addView(label(rows[position].first,12f,muted))
-                row.addView(info,LinearLayout.LayoutParams(0,-2,1f));row.addView(label("Call  ›",12f,teal,true))
+                row.addView(info,LinearLayout.LayoutParams(0,-2,1f));row.addView(iconAction(android.R.drawable.sym_action_call,"Call ${rows[position].second}"){number.setText(rows[position].first);placeCall()},LinearLayout.LayoutParams(dp(40),dp(40)))
                 return row
             }
         }
