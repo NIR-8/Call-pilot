@@ -49,6 +49,7 @@ class MainActivity : Activity() {
     private val fields = mutableListOf<Pair<String, EditText>>()
     private var tts: TextToSpeech? = null
     private var dashboardBuilt = false
+    private val ringtonePickerRequest = 731
 
     // ---- palette ----
     private val cPrimary = Color.parseColor("#00796B")
@@ -613,6 +614,18 @@ class MainActivity : Activity() {
         setupCard = setup.parent as View
         statusBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         setup.addView(statusBox, lp(t = 6))
+        setup.addView(btn("Set CallPilot as default Phone app") {
+            val roles = getSystemService(RoleManager::class.java)
+            if (android.os.Build.VERSION.SDK_INT >= 29 && roles.isRoleAvailable(RoleManager.ROLE_DIALER)) {
+                startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_DIALER), 83)
+            } else Toast.makeText(this, "Android does not offer the default Phone role on this device.", Toast.LENGTH_LONG).show()
+        }, lp(t = 8))
+        setup.addView(btn("Set CallPilot as default SMS app") {
+            val roles = getSystemService(RoleManager::class.java)
+            if (android.os.Build.VERSION.SDK_INT >= 29 && roles.isRoleAvailable(RoleManager.ROLE_SMS)) {
+                startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_SMS), 84)
+            } else Toast.makeText(this, "Android does not offer the default SMS role on this device.", Toast.LENGTH_LONG).show()
+        }, lp(t = 8))
         space(setup, 6)
         val steps = listOf<Pair<String, () -> Unit>>(
             "1. Grant permissions" to {
@@ -645,6 +658,12 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         }, lp(t = 6))
         setup.addView(tv("Torch needs Camera permission. Find my device needs Location permission. Remote location while the app is closed may additionally need Allow all the time. CallPilot requests location only when you use Find my device; it does not continuously track. If Android has permanently denied a permission, open App permissions above and enable it manually. If Send SMS stays red: open App settings, tap the three dots, choose Allow restricted settings, then grant again.", 12f, cMuted), lp(t = 10))
+
+        // ---------- first-party phone and SMS surfaces ----------
+        val phone = card("Phone", "Dial numbers, browse recent calls and open contacts")
+        phone.addView(btn("Open dial pad") { startActivity(Intent(this, DialerActivity::class.java)) }, lp(t = 8))
+        val messages = card("Messages", "Your SMS inbox and conversations")
+        messages.addView(btn("Open inbox") { startActivity(Intent(this, SmsAppActivity::class.java)) }, lp(t = 8))
 
         // ---------- central configuration menu ----------
         val configure = card("Configure", "All call behaviour, gestures, announcements and voice preferences")
@@ -840,7 +859,43 @@ class MainActivity : Activity() {
                     TextToSpeech.QUEUE_FLUSH, null, "callpilot_voice_test")
             }
         }, lp(t = 8))
-        vc.addView(tv("Music and announcement sync", 13f, cMuted), lp(t = 12))
+        vc.addView(tv("Announcement ringtone library", 13f, cMuted), lp(t = 14))
+        vc.addView(tv("Add your own music or ringtone clips. They play quietly underneath the spoken caller announcement.", 12f, cMuted), lp(t = 4))
+        vc.addView(btn("＋ Add ringtone / music") {
+            val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE); type = "audio/*"
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            }
+            try { startActivityForResult(pick, ringtonePickerRequest) } catch (e: Exception) { Toast.makeText(this, "No audio picker is available.", Toast.LENGTH_LONG).show() }
+        }, lp(t = 6))
+        val ringtoneStatus = tv("", 12f, cMuted)
+        fun refreshRingtoneStatus() {
+            val tracks = AnnouncementMusic.tracks(this)
+            ringtoneStatus.text = if (tracks.isEmpty()) "No custom audio added yet." else tracks.joinToString("\\n") { "• " + it.second } + "\\n" + tracks.size + " audio file(s) available"
+        }
+        vc.addView(ringtoneStatus, lp(t = 5))
+        vc.addView(btn("Clear ringtone library") {
+            android.app.AlertDialog.Builder(this).setMessage("Remove all imported announcement audio from CallPilot?").setNegativeButton("Cancel", null).setPositiveButton("Remove") { _, _ -> AnnouncementMusic.clear(this); refreshRingtoneStatus() }.show()
+        }, lp(t = 4))
+        refreshRingtoneStatus()
+        vc.addView(tv("Playback", 13f, cMuted), lp(t = 12))
+        val playbackModes = listOf("Off — voice only", "Selected ringtone", "Random ringtone each call")
+        vc.addView(spinner(playbackModes, sp.getInt("announcement_music_mode", 0).coerceIn(0, 2)) { sp.edit().putInt("announcement_music_mode", it).apply() }, lp(t = 4))
+        val availableTracks = AnnouncementMusic.tracks(this)
+        vc.addView(tv("Selected audio", 12f, cMuted), lp(t = 8))
+        vc.addView(spinner(if (availableTracks.isEmpty()) listOf("No audio imported") else availableTracks.map { it.second },
+            availableTracks.indexOfFirst { it.first.toString() == sp.getString("announcement_music_selected", "") }.coerceAtLeast(0)) {
+            if (availableTracks.isNotEmpty()) AnnouncementMusic.select(this, availableTracks[it].first)
+        }, lp(t = 4))
+        vc.addView(tv("Choose Selected ringtone or Random ringtone each call to play imported audio alongside the spoken announcement.", 12f, cMuted), lp(t = 5))
+        vc.addView(btn("Preview selected / random audio") {
+            val track = AnnouncementMusic.choose(this)
+            if (track == null) Toast.makeText(this, "Add audio and enable playback first.", Toast.LENGTH_LONG).show() else try {
+                val p = android.media.MediaPlayer(); p.setDataSource(this, track.first); p.setVolume(0.35f, 0.35f); p.setOnCompletionListener { it.release() }; p.setOnErrorListener { mp, _, _ -> mp.release(); true }; p.prepare(); p.start()
+            } catch (e: Exception) { Toast.makeText(this, "Could not preview this audio.", Toast.LENGTH_SHORT).show() }
+        }, lp(t = 6))
+        vc.addView(tv("Music and announcement sync", 13f, cMuted), lp(t = 14))
         val mixModes = listOf(
             "Voice over music — keep ringtone/music playing quietly",
             "Music break — pause other music while the voice speaks"
@@ -896,6 +951,43 @@ class MainActivity : Activity() {
             }
         } catch (e: Throwable) { }
         tts = TextToSpeech(this) { s -> if (s == TextToSpeech.SUCCESS) refreshVoices() }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == ringtonePickerRequest) {
+            if (resultCode != RESULT_OK || data == null) return
+            val uris = mutableListOf<Uri>()
+            data.clipData?.let { clip -> for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri) } ?: data.data?.let { uris.add(it) }
+            var added = 0
+            uris.forEach { uri -> try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cur -> if (cur.moveToFirst()) cur.getString(0) else null } ?: "Announcement audio"
+                AnnouncementMusic.add(this, uri, name); added++
+            } catch (_: Exception) { } }
+            Toast.makeText(this, if (added > 0) "Added " + added + " audio file(s)." else "No audio files could be imported.", Toast.LENGTH_LONG).show()
+            recreate()
+            return
+        }
+        if (requestCode == 78 && resultCode == Activity.RESULT_OK && data?.data != null) {
+            try {
+                contentResolver.query(data.data!!,
+                    arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
+                    null, null, null)?.use { cur ->
+                    if (cur.moveToFirst()) {
+                        val name = cur.getString(0).orEmpty().ifBlank { "Contact" }
+                        val number = cur.getString(1).orEmpty()
+                        if (pendingPeopleIsVip) Store.addVip(this, number, name)
+                        else Store.addCoworker(this, number, name)
+                        Toast.makeText(this, "$name added to " + if (pendingPeopleIsVip) "VIPs" else "coworkers", Toast.LENGTH_SHORT).show()
+                        managePeople(pendingPeopleIsVip)
+                    }
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this, "Could not read that contact. Check Contacts permission.", Toast.LENGTH_LONG).show()
+            }
+        }
+        if (requestCode == 83 || requestCode == 84) refreshStatus()
     }
 
     private fun updateVaultStatusBadge() {
@@ -1069,29 +1161,6 @@ class MainActivity : Activity() {
         dialog.show()
     }
 
-    @Deprecated("Legacy contact picker result callback")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 78 && resultCode == Activity.RESULT_OK && data?.data != null) {
-            try {
-                contentResolver.query(data.data!!,
-                    arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
-                    null, null, null)?.use { cur ->
-                    if (cur.moveToFirst()) {
-                        val name = cur.getString(0).orEmpty().ifBlank { "Contact" }
-                        val number = cur.getString(1).orEmpty()
-                        if (pendingPeopleIsVip) Store.addVip(this, number, name)
-                        else Store.addCoworker(this, number, name)
-                        Toast.makeText(this, "$name added to " + if (pendingPeopleIsVip) "VIPs" else "coworkers", Toast.LENGTH_SHORT).show()
-                        managePeople(pendingPeopleIsVip)
-                    }
-                }
-            } catch (e: Exception) {
-                Toast.makeText(this, "Could not read that contact. Check Contacts permission.", Toast.LENGTH_LONG).show()
-            }
-        }
-    }
-
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 77 && pendingCall.isNotEmpty()) {
@@ -1100,7 +1169,7 @@ class MainActivity : Activity() {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) startActivity(Intent(Intent.ACTION_CALL, uri))
             else startActivity(Intent(Intent.ACTION_DIAL, uri))
         }
-        if (requestCode == 1 || requestCode == 80) refreshStatus()
+        if (requestCode == 1 || requestCode == 80 || requestCode == 83 || requestCode == 84) refreshStatus()
         if (requestCode == 80 && grantResults.any { it != PackageManager.PERMISSION_GRANTED }) {
             Toast.makeText(this, "Torch and Find my device need the Camera and Location permissions shown in Setup.", Toast.LENGTH_LONG).show()
         }
@@ -1179,6 +1248,8 @@ class MainActivity : Activity() {
             Triple(perm(Manifest.permission.CAMERA), "Torch control (Camera permission)", true),
             Triple(perm(Manifest.permission.ACCESS_FINE_LOCATION) || perm(Manifest.permission.ACCESS_COARSE_LOCATION), "Find my device (Location permission)", true),
             Triple(getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_CALL_SCREENING), "Call screening app", true),
+            Triple(android.os.Build.VERSION.SDK_INT >= 29 && getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_SMS), "Default SMS app (CallPilot inbox)", true),
+            Triple(android.os.Build.VERSION.SDK_INT >= 29 && getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_DIALER), "Default Phone app (CallPilot dialer)", true),
             Triple(getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName), "Battery unrestricted", true),
             Triple(Settings.canDrawOverlays(this), "Display over other apps", true))
         statusBox.removeAllViews()
