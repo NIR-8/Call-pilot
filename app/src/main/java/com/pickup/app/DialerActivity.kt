@@ -108,8 +108,8 @@ class DialerActivity : Activity() {
             dock.addView(item,LinearLayout.LayoutParams(0,dp(48),1f))
         }
         tab(android.R.drawable.sym_action_call,"Phone",true) {}
-        tab(android.R.drawable.ic_dialog_email,"Messages") { startActivity(Intent(this,SmsAppActivity::class.java)) }
-        tab(android.R.drawable.ic_menu_manage,"Profile") { startActivity(Intent(this,MainActivity::class.java).putExtra("show_profile",true)) }
+        tab(android.R.drawable.ic_dialog_email,"Messages") { startActivity(Intent(this,SmsAppActivity::class.java)); finish() }
+        tab(android.R.drawable.ic_menu_manage,"Profile") { startActivity(Intent(this,MainActivity::class.java).putExtra("show_profile",true)); finish() }
         root.addView(dock,LinearLayout.LayoutParams(-1,dp(58)).apply{topMargin=dp(6)})
         setContentView(root)
     }
