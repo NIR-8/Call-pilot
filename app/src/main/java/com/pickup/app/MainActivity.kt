@@ -133,12 +133,12 @@ class MainActivity : Activity() {
 
     /**
      * The approved full-screen OneVault login is the launch page. The dashboard is
-     * not built behind it; guest and successful sign-in explicitly enter the app.
+     * not built behind it; successful Vault sign-in explicitly enters the app.
      */
     private fun showVaultWelcomeIfNeeded(): Boolean {
         val prefs = Store.sp(this)
         val state = CloudLog.vaultConnectionStatus(this)
-        if (state == "connected" || state == "synced" || prefs.getInt("vault_onboarding_version", 0) >= 2) return false
+        if (state == "connected" || state == "synced") return false
 
         val dialog = android.app.Dialog(this)
         val page = LinearLayout(this).apply {
@@ -173,7 +173,7 @@ class MainActivity : Activity() {
             textSize = 18f; typeface = Typeface.DEFAULT_BOLD; setTextColor(cText)
         })
         card.addView(TextView(this).apply {
-            text = "Use the same Vault ID and password across supported NIR8 apps. CallPilot remains usable on this device if you continue as a guest."
+            text = "Connect OneVault to finish setup and enable secure sync across your NIR8 apps."
             textSize = 13f; setTextColor(cMuted); setPadding(0, dp(7), 0, dp(14))
         })
         val user = EditText(this).apply {
@@ -224,16 +224,6 @@ class MainActivity : Activity() {
             text = "Create a new Vault ID"; isAllCaps = false
             setOnClickListener { dialog.dismiss(); showVaultRegistration() }
         }, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(8) })
-        page.addView(TextView(this).apply {
-            text = "Continue without login"
-            textSize = 14f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
-            setTextColor(cMuted); setPadding(dp(12), dp(13), dp(12), dp(13))
-            setOnClickListener {
-                prefs.edit().putBoolean("vault_onboarding_skipped", true).putInt("vault_onboarding_version", 2).apply()
-                dialog.dismiss()
-                enterDashboard()
-            }
-        }, LinearLayout.LayoutParams(-1, dp(50)))
         page.addView(TextView(this).apply {
             text = "One Vault. One Password. All Your Logins."
             textSize = 11f; gravity = Gravity.CENTER; setTextColor(cMuted)
