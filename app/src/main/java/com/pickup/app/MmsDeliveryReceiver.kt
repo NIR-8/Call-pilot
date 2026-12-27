@@ -5,9 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 
-/** MMS delivery is intentionally not claimed as supported yet. Keeps the platform role endpoint explicit. */
+/** MMS parsing/storage is not implemented; alert the owner and defer to the system Messages app. */
 class MmsDeliveryReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        Log.w("CallPilotMMS", "MMS delivery received; MMS decoding/storage is not implemented yet.")
+        Log.w("CallPilotMMS", "MMS received; CallPilot cannot decode or store MMS yet.")
+        Notifier.mmsUnsupported(context)
     }
 }

@@ -1,6 +1,7 @@
 package com.pickup.app
 
-import android.app.NotificationManager
+import android.media.AudioManager
+import android.provider.Settings
 import android.content.Intent
 import android.os.Build
 import android.telecom.Call
@@ -21,6 +22,16 @@ class CallScreener : CallScreeningService() {
     }
 
     private fun ringOut() = Store.flag(this, "ringout", true)
+
+    /** Never speak over a silent/vibrate phone or while Android Do Not Disturb is active. */
+    // Keep this check fail-closed: if the device's audio policy cannot be read, preserve ringing only.
+    private fun announcementAllowed(): Boolean {
+        return try {
+            val audio = getSystemService(AudioManager::class.java)
+            audio.ringerMode == AudioManager.RINGER_MODE_NORMAL &&
+                Settings.Global.getInt(contentResolver, "zen_mode", 0) == 0
+        } catch (_: Exception) { false }
+    }
 
     /** Handled calls either ring out silently (no busy tone; carrier voicemail can pick up) or are rejected (busy tone). */
     private fun declineResponse(skipNotification: Boolean = false): CallResponse {
@@ -145,7 +156,11 @@ class CallScreener : CallScreeningService() {
             return
         }
 
-        // Never silence a caller unless Android will display the action notification.
+        // Leave the carrier ringtone audible. Announcement is supplemental, never a replacement.
+        if (!announcementAllowed()) {
+            Store.log(this, "  -> announcement suppressed (silent/vibrate or Do Not Disturb); normal ringing preserved")
+            respond(details, allow); return
+        }
         if (!Notifier.canShow(this)) {
             Store.log(this, "  ! Notifications are disabled; allowing normal ringing")
             respond(details, allow); return
@@ -169,7 +184,7 @@ class CallScreener : CallScreeningService() {
             respond(details, allow)
             return
         }
-        respond(details, CallResponse.Builder().setSilenceCall(true).build())
-        Store.log(this, "  -> silenced, notification actions ready")
+        respond(details, allow)
+        Store.log(this, "  -> normal ringing preserved; announcement and notification actions ready")
     }
 }

@@ -53,6 +53,63 @@ object Notifier {
             (Build.VERSION.SDK_INT < 26 || nm.getNotificationChannel(CH)?.importance != NotificationManager.IMPORTANCE_NONE)
     } catch (_: Exception) { false }
 
+    fun mmsUnsupported(c: Context) {
+        try {
+            val manager = c.getSystemService(NotificationManager::class.java)
+            val channelId = "callpilot_mms_warning"
+            if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
+                NotificationChannel(channelId, "MMS compatibility", NotificationManager.IMPORTANCE_HIGH))
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val pending = PendingIntent.getActivity(c, 6151, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val n = NotificationCompat.Builder(c, channelId)
+                .setSmallIcon(android.R.drawable.sym_action_email)
+                .setContentTitle("MMS received — open your Messages app")
+                .setContentText("CallPilot cannot decode or store MMS yet. Your system Messages app remains responsible for it.")
+                .setContentIntent(pending).setAutoCancel(true)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE).build()
+            manager.notify(6151, n)
+        } catch (_: Exception) { }
+    }
+
+    fun remoteSmsQueued(c: Context, number: String) {
+        try {
+            val manager = c.getSystemService(NotificationManager::class.java)
+            val channelId = "callpilot_remote_sms"
+            if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
+                NotificationChannel(channelId, "Remote SMS activity", NotificationManager.IMPORTANCE_DEFAULT))
+            val n = NotificationCompat.Builder(c, channelId)
+                .setSmallIcon(android.R.drawable.sym_action_email)
+                .setContentTitle("CallPilot sent a remote SMS")
+                .setContentText("A message was queued for " + number)
+                .setAutoCancel(true).build()
+            manager.notify(59001, n)
+        } catch (_: Exception) { }
+    }
+
+    fun newSms(c: Context, address: String, receivedAt: Long) {
+        try {
+            val manager = c.getSystemService(NotificationManager::class.java)
+            val channelId = "callpilot_messages"
+            if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
+                NotificationChannel(channelId, "Messages", NotificationManager.IMPORTANCE_HIGH))
+            val intent = Intent(c, SmsAppActivity::class.java).putExtra("address", address)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            val notificationId = 50000 + ((receivedAt / 1000L).toInt() xor address.hashCode()).and(0x3fff)
+            val pending = PendingIntent.getActivity(c, notificationId, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val n = NotificationCompat.Builder(c, channelId)
+                .setSmallIcon(android.R.drawable.sym_action_email)
+                .setContentTitle("New message from " + name(c, address))
+                .setContentText("Tap to read your message")
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setContentIntent(pending).setAutoCancel(true).build()
+            manager.notify(notificationId, n)
+        } catch (_: Exception) { }
+    }
+
     fun ask(c: Context, number: String) {
         val nm = c.getSystemService(NotificationManager::class.java)
         channel(c)

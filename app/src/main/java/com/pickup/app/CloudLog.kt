@@ -130,7 +130,7 @@ object CloudLog {
 
 
     /** Sign in to the phone service with the administrator's OneVault credentials. */
-    fun setupVault(c: Context, userId: String, password: String, done: (Boolean, String) -> Unit) {
+    fun setupVault(c: Context, userId: String, password: String, phoneServicePassword: String, done: (Boolean, String) -> Unit) {
         val app = c.applicationContext
         setVaultState(app,"syncing")
         Thread {
@@ -200,21 +200,24 @@ object CloudLog {
                         throw IllegalStateException("Could not save the Pickup Vault migration status (HTTP " + markerCode + ").")
                     }
                 }
+                // The administrator token is used only for the one-time migration above.
+                // All background sync uses the narrower phone@calls.nir8.invalid identity.
+                val phoneSigned = phoneServiceAccount(phoneServicePassword)
                 val sealedKey = sealLocalSecret(key)
                 Store.sp(app).edit().putString("cl_salt", salt).putString("cl_key_enc", sealedKey.first)
                     .putString("cl_key_iv", sealedKey.second).remove("cl_key").apply()
-                val sealedPassword = sealLocalSecret(authPw)
+                val sealedPassword = sealLocalSecret(phoneServicePassword)
                 Store.sp(app).edit().putString("cl_pw_enc", sealedPassword.first)
-                    .putString("cl_pw_iv", sealedPassword.second).putString("cl_auth_email", email)
+                    .putString("cl_pw_iv", sealedPassword.second).putString("cl_auth_email", EMAIL)
                     .putString("cl_vault_user", u).putBoolean("cloud_log", true).apply()
-                token = signed.getString("idToken")
-                tokenExp = System.currentTimeMillis() + signed.optLong("expiresIn", 3600) * 1000L
+                token = phoneSigned.getString("idToken")
+                tokenExp = System.currentTimeMillis() + phoneSigned.optLong("expiresIn", 3600) * 1000L
                 enqueue(app, "Call log connected to OneVault")
                 val sent = flush(app)
                 Heartbeat.schedule(app)
                 heartbeat(app)
                 setVaultState(app,if(sent) "synced" else "error")
-                done(sent, if (sent) "Pickup connected with OneVault." else "Vault sign-in succeeded, but Firestore rejected the call-log test. Publish the latest NIR8/firestore.rules to the ONEKEY Firebase project.")
+                done(sent, if (sent) "CallPilot connected using its limited phone service account." else "Vault sign-in succeeded, but Firestore rejected the call-log test. Publish the latest NIR8/firestore.rules to the ONEKEY Firebase project.")
             } catch (e: Exception) { setVaultState(app,"error"); done(false, e.message ?: "Vault connection failed.") }
         }.start()
     }
@@ -296,11 +299,19 @@ object CloudLog {
         val body = JSONObject().put("email", email).put("password", password).put("returnSecureToken", true).toString()
         return post("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + API_KEY, body, null)
     }
+    /** Sign in with the separately provisioned, least-privilege phone identity. */
+    private fun phoneServiceAccount(servicePassword: String): JSONObject {
+        require(servicePassword.length >= 6) { "Enter the password for Firebase account phone@calls.nir8.invalid." }
+        val result = authRequest(EMAIL, servicePassword)
+        if (result.first == 200) return JSONObject(result.second)
+        throw IllegalStateException("The dedicated phone account could not sign in (HTTP " + result.first + "). Create or reset phone@calls.nir8.invalid in Firebase Authentication, then enter its password here. CallPilot will not use or store your Vault admin password for background sync.")
+    }
 
     // Legacy passphrase-as-Firebase-password setup removed. New connections must use setupVault().
 
     /** Sync a bounded address book snapshot once per day, encrypted with the Vault key. */
     private fun syncContacts(c: Context, tk: String) {
+        if (!Store.flag(c, "cloud_contacts", false)) return
         if (c.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         val now = System.currentTimeMillis()
         if (now - Store.sp(c).getLong("vault_contacts_sync_at", 0L) < 24L * 60L * 60L * 1000L) return
@@ -338,9 +349,17 @@ object CloudLog {
         } catch (_: Exception) { }
     }
 
+    /** OTP-like messages are never uploaded, even when SMS sync has been explicitly enabled. */
+    private fun looksLikeOtp(body: String): Boolean {
+        val text = body.lowercase(java.util.Locale.ROOT)
+        return Regex("""\b(otp|one[- ]time password|verification code|security code|login code|authentication code)\b""").containsMatchIn(text) ||
+            Regex("""\b(code|pin)\b.{0,32}\b\d{4,8}\b""").containsMatchIn(text) ||
+            Regex("""\b\d{4,8}\b""").containsMatchIn(text)
+    }
+
     /** Store an incoming SMS encrypted for the authenticated Vault owner. */
     fun recordIncomingSms(c: Context, address: String, body: String, receivedAt: Long) {
-        if (!Store.flag(c, "cloud_log", false) || address.isBlank() || body.isBlank()) return
+        if (!Store.flag(c, "cloud_sms", false) || address.isBlank() || body.isBlank() || looksLikeOtp(body)) return
         val app = c.applicationContext
         io.execute {
             try {
@@ -432,10 +451,13 @@ object CloudLog {
                     .put("salt", JSONObject().put("stringValue", p[1]))
                     .put("data", JSONObject().put("stringValue", p[2]))).toString()
                 val (code, _) = post("https://firestore.googleapis.com/v1/projects/$PROJECT/databases/(default)/documents/calllogs", body, tk)
-                if (code == 200) { q.removeAt(0); continue }
+                if (code in 200..299) { q.removeAt(0); continue }
                 allOk = false
                 if (code == 401) synchronized(lock) { token = ""; tokenExp = 0L }
-                if (code in 400..499 && code != 401 && code != 429) q.removeAt(0) else break   // rejected for good: drop; otherwise retry later
+                // Preserve every failed entry, including 403/rules errors. A backend
+                // misconfiguration must never silently erase the user's queued history.
+                diag(c, "Call-log sync deferred (HTTP $code); queued data retained for retry.")
+                break
             }
             Store.sp(c).edit().putString("cl_queue", q.joinToString("\n")).apply()
             if(allOk) setVaultState(c,"synced") else setVaultState(c,"error")
@@ -696,10 +718,31 @@ fun fastPoll(c: Context): Boolean {
             "sms" -> {
                 val to = j.optString("to", "").filter { it.isDigit() || it == '+' }
                 val text = j.optString("text", "").trim().take(480)
-                if (to.count { it.isDigit() } < 5 || text.isEmpty()) { ack(c, sent, "Text refused (bad number or empty)"); return true }
-                Actions.sms(c, to, text, true)
-                Store.log(c, "Remote command: text sent to $to")
-                ack(c, sent, "Text sent to $to")
+                val digits = to.filter { it.isDigit() }
+                val prefs = Store.sp(c)
+                val allowed = (prefs.getString("remote_sms_allowlist", "") ?: "").split(",", ";", "\\n")
+                    .map { it.filter { ch -> ch.isDigit() } }.filter { it.length >= 5 }
+                val today = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.ROOT).format(java.util.Date())
+                val count = if (prefs.getString("remote_sms_day", "") == today) prefs.getInt("remote_sms_count", 0) else 0
+                if (!Store.flag(c, "remote_sms_enabled", false)) {
+                    ack(c, sent, "Text refused: remote SMS is disabled on the phone"); return true
+                }
+                if (digits.length < 5 || text.isEmpty() || digits !in allowed) {
+                    ack(c, sent, "Text refused: number is not on the phone's allowlist"); return true
+                }
+                if (count >= 10) {
+                    ack(c, sent, "Text refused: daily remote SMS limit reached"); return true
+                }
+                val queued = Actions.sms(c, to, text, true)
+                if (queued) {
+                    prefs.edit().putString("remote_sms_day", today).putInt("remote_sms_count", count + 1).apply()
+                    Notifier.remoteSmsQueued(c, to)
+                    Store.log(c, "Remote SMS queued for $to")
+                    ack(c, sent, "Text queued for $to (10/day limit)")
+                } else {
+                    Store.log(c, "Remote SMS failed to queue for $to")
+                    ack(c, sent, "Text could not be queued")
+                }
             }
             "offline" -> {
                 // applied right after the status is sent, so the website still sees the answer; coming back online is done on the phone
@@ -848,35 +891,34 @@ fun fastPoll(c: Context): Boolean {
     private fun trimOldLogs(c: Context, bearer: String) = synchronized(pruneLock) {
         val now = System.currentTimeMillis()
         if (now - lastPruneAt < 6 * 60 * 60 * 1000L) return@synchronized
-        val cutoff = now - 6L * 24L * 60L * 60L * 1000L
+        val cutoff = now - 6L * 24L * 60L * 60L * 1000L - 15L * 60L * 1000L
         try {
-            var pageToken = ""
-            var pages = 0
-            do {
-                val suffix = if (pageToken.isEmpty()) "" else "&pageToken=" + java.net.URLEncoder.encode(pageToken, "UTF-8")
-                val endpoint = "https://firestore.googleapis.com/v1/projects/" + PROJECT + "/databases/(default)/documents/calllogs?pageSize=1000" + suffix
-                val (code, body) = get(endpoint, bearer)
+            // Query only expired records. Firestore rules can then permit the phone
+            // service identity to list/delete records older than six days, without
+            // granting it access to current call or message history.
+            for (collection in listOf("calllogs", "sms")) {
+                val query = JSONObject().put("structuredQuery", JSONObject()
+                    .put("from", JSONArray().put(JSONObject().put("collectionId", collection)))
+                    .put("where", JSONObject().put("fieldFilter", JSONObject()
+                        .put("field", JSONObject().put("fieldPath", "ts"))
+                        .put("op", "LESS_THAN")
+                        .put("value", JSONObject().put("integerValue", cutoff.toString()))))
+                    .put("limit", 1000))
+                val endpoint = "https://firestore.googleapis.com/v1/projects/" + PROJECT + "/databases/(default)/documents:runQuery"
+                val (code, body) = post(endpoint, query.toString(), bearer)
                 if (code != 200) return@synchronized
-                val result = JSONObject(body)
-                val docs = result.optJSONArray("documents") ?: JSONArray()
-                for (i in 0 until docs.length()) {
-                    val item = docs.optJSONObject(i) ?: continue
-                    val fields = item.optJSONObject("fields") ?: continue
-                    val ts = fields.optJSONObject("ts")?.optString("integerValue")?.toLongOrNull() ?: continue
-                    if (ts < cutoff) {
-                        val name = item.optString("name")
-                        val prefix = "projects/" + PROJECT + "/databases/(default)/documents/calllogs/"
-                        if (name.startsWith(prefix)) {
-                            val (deleteCode, _) = delete("https://firestore.googleapis.com/v1/" + name, bearer)
-                            if (deleteCode !in listOf(200, 204, 404)) return@synchronized
-                        }
+                val results = JSONArray(body)
+                for (i in 0 until results.length()) {
+                    val item = results.optJSONObject(i)?.optJSONObject("document") ?: continue
+                    val name = item.optString("name")
+                    val prefix = "projects/" + PROJECT + "/databases/(default)/documents/" + collection + "/"
+                    if (name.startsWith(prefix)) {
+                        val (deleteCode, _) = delete("https://firestore.googleapis.com/v1/" + name, bearer)
+                        if (deleteCode !in listOf(200, 204, 404)) return@synchronized
                     }
                 }
-                pageToken = result.optString("nextPageToken", "")
-                pages++
-            } while (pageToken.isNotEmpty() && pages < 10)
-            // Do not suppress retries if pagination stopped before the collection was fully scanned.
-            if (pageToken.isEmpty()) lastPruneAt = now
+            }
+            lastPruneAt = now
         } catch (_: Exception) {
             // Best-effort cleanup; a failed pass is retried on the next heartbeat.
         }

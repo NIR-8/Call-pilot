@@ -2,6 +2,7 @@ package com.pickup.app
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.role.RoleManager
 import android.content.ContentValues
 import android.content.Intent
 import android.os.Bundle
@@ -41,6 +42,16 @@ class SmsAppActivity : Activity() {
     }
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        val smsRole = getSystemService(RoleManager::class.java)
+        if (!smsRole.isRoleHeld(RoleManager.ROLE_SMS)) {
+            // Do not take the SMS role while MMS is unsupported. Hand reading/replying
+            // to the system Messages app, which remains the default and receives MMS.
+            val systemMessages = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING)
+            if (systemMessages.resolveActivity(packageManager) != null) startActivity(systemMessages)
+            else Toast.makeText(this, "Open your system Messages app to read and reply until MMS support is available.", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
         threadAddress = intent.getStringExtra("address")
             ?: intent.data?.schemeSpecificPart?.substringBefore("?")
         render()

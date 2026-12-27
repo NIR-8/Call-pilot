@@ -188,8 +188,14 @@ class MainActivity : Activity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setPadding(dp(14), 0, dp(14), 0); background = shape(cBg, 12, 1, cLine)
         }
+        val phonePass = EditText(this).apply {
+            hint = "Firebase phone@calls.nir8.invalid password"; setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setPadding(dp(14), 0, dp(14), 0); background = shape(cBg, 12, 1, cLine)
+        }
         card.addView(user, LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(10) })
-        card.addView(pass, LinearLayout.LayoutParams(-1, dp(52)))
+        card.addView(pass, LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(10) })
+        card.addView(phonePass, LinearLayout.LayoutParams(-1, dp(52)))
         page.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
 
         val signIn = Button(this).apply { text = "Sign in & sync securely"; isAllCaps = false; textSize = 15f }
@@ -197,12 +203,13 @@ class MainActivity : Activity() {
         signIn.setOnClickListener {
             val id = user.text.toString().trim()
             val password = pass.text.toString()
-            if (id.isBlank() || password.isBlank()) {
-                Toast.makeText(this, "Enter your OneVault ID and password.", Toast.LENGTH_SHORT).show()
+            val phonePassword = phonePass.text.toString()
+            if (id.isBlank() || password.isBlank() || phonePassword.isBlank()) {
+                Toast.makeText(this, "Enter Vault credentials and the separate phone-service password.", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             signIn.isEnabled = false; signIn.text = "Connecting…"
-            CloudLog.setupVault(this, id, password) { ok, result ->
+            CloudLog.setupVault(this, id, password, phonePassword) { ok, result ->
                 runOnUiThread {
                     Toast.makeText(this, result, Toast.LENGTH_LONG).show()
                     if (ok) {
@@ -281,17 +288,20 @@ class MainActivity : Activity() {
         page.addView(TextView(this).apply { text = "Use the same Vault ID and password as your other NIR8 apps to connect supported app data."; textSize = 15f; setTextColor(cText); setPadding(0, 0, 0, dp(24)) })
         val user = EditText(this).apply { hint = "Vault user ID"; setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS }
         val pass = EditText(this).apply { hint = "Vault password"; setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD }
+        val phonePass = EditText(this).apply { hint = "Firebase phone@calls.nir8.invalid password"; setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD }
         page.addView(user, LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(12) })
-        page.addView(pass, LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(18) })
+        page.addView(pass, LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(12) })
+        page.addView(phonePass, LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(18) })
         val connect = Button(this).apply { text = "Connect & sync"; isAllCaps = false }
         page.addView(connect, LinearLayout.LayoutParams(-1, dp(54)).apply { bottomMargin = dp(10) })
         page.addView(Button(this).apply { text = "Create a new Vault ID"; isAllCaps = false; setOnClickListener { dialog.dismiss(); showVaultRegistration() } }, LinearLayout.LayoutParams(-1, dp(50)))
         connect.setOnClickListener {
             val id = user.text.toString().trim()
             val password = pass.text.toString()
-            if (id.isBlank() || password.isBlank()) { Toast.makeText(this, "Enter your Vault ID and password.", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+            val phonePassword = phonePass.text.toString()
+            if (id.isBlank() || password.isBlank() || phonePassword.isBlank()) { Toast.makeText(this, "Enter Vault credentials and the separate phone-service password.", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
             connect.isEnabled = false; connect.text = "Connecting…"
-            CloudLog.setupVault(this, id, password) { ok, result ->
+            CloudLog.setupVault(this, id, password, phonePassword) { ok, result ->
                 runOnUiThread {
                     connect.isEnabled = true
                     Toast.makeText(this, result, Toast.LENGTH_LONG).show()
@@ -657,11 +667,9 @@ class MainActivity : Activity() {
                 startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_DIALER), 83)
             } else Toast.makeText(this, "Android does not offer the default Phone role on this device.", Toast.LENGTH_LONG).show()
         }, lp(t = 8))
-        setup.addView(btn("Set CallPilot as default SMS app") {
-            val roles = getSystemService(RoleManager::class.java)
-            if (android.os.Build.VERSION.SDK_INT >= 29 && roles.isRoleAvailable(RoleManager.ROLE_SMS)) {
-                startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_SMS), 84)
-            } else Toast.makeText(this, "Android does not offer the default SMS role on this device.", Toast.LENGTH_LONG).show()
+        setup.addView(tv("Keep your current Messages app as the default for now. CallPilot's MMS handling is not implemented yet, so taking the SMS role could lose picture messages.", 13f, cBad), lp(t = 8))
+        setup.addView(btn("Review Android default apps") {
+            startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
         }, lp(t = 8))
         space(setup, 6)
         val steps = listOf<Pair<String, () -> Unit>>(
@@ -819,8 +827,27 @@ class MainActivity : Activity() {
 
         // ---------- shared OneVault account ----------
         val cl = card("OneVault connection", "CallPilot uses the same Vault account as OneVault for encrypted call logs and remote controls")
-        cl.addView(sw("Send call log to OneVault", "cloud_log", false, "Encrypted call events sync to your Vault account"))
+        cl.addView(sw("Send call log to OneVault", "cloud_log", false, "Only call events; encrypted before upload"))
+        cl.addView(sw("Sync SMS to OneVault", "cloud_sms", false, "Separate consent; disabled by default. OTP and verification messages are excluded."))
+        cl.addView(sw("Sync contacts to OneVault", "cloud_contacts", false, "Separate consent; uploads an encrypted address-book snapshot once per day."))
         cl.addView(sw("Instant commands", "live_cmds", false, "Keeps remote call controls responsive") { LiveService.sync(this) })
+        cl.addView(sw("Allow website to send SMS", "remote_sms_enabled", false, "Off by default. Only numbers listed below can receive remote SMS; maximum 10 per day."))
+        val remoteSmsAllowlist = EditText(this).apply {
+            hint = "Allowed numbers (comma separated)"
+            textSize = 14f; setSingleLine(false); minLines = 2; maxLines = 3
+            setTextColor(cText); setHintTextColor(Color.parseColor("#8A9695"))
+            background = shape(Color.parseColor("#F8FAFA"), 10, 1)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setText(sp.getString("remote_sms_allowlist", ""))
+        }
+        cl.addView(remoteSmsAllowlist, lp(t = 8))
+        cl.addView(btn("Save allowed numbers") {
+            val cleaned = remoteSmsAllowlist.text.toString().split(",", ";", "\\n")
+                .map { it.filter { ch -> ch.isDigit() } }.filter { it.length >= 5 }.distinct()
+            sp.edit().putString("remote_sms_allowlist", cleaned.joinToString(",")).apply()
+            remoteSmsAllowlist.setText(cleaned.joinToString(", "))
+            Toast.makeText(this, cleaned.size.toString() + " allowed number(s) saved", Toast.LENGTH_SHORT).show()
+        }, lp(t = 6))
         val vaultId = EditText(this).apply {
             hint = "Vault user ID"; textSize = 14f; setSingleLine(true)
             setTextColor(cText); setHintTextColor(Color.parseColor("#8A9695"))
@@ -835,17 +862,27 @@ class MainActivity : Activity() {
             setPadding(dp(12), dp(10), dp(12), dp(10))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
+        val phoneAccountPassword = EditText(this).apply {
+            hint = "Phone service account password"; textSize = 14f; setSingleLine(true)
+            setTextColor(cText); setHintTextColor(Color.parseColor("#8A9695"))
+            background = shape(Color.parseColor("#F8FAFA"), 10, 1)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
         cl.addView(vaultId, lp(t = 8))
         cl.addView(vaultPassword, lp(t = 8))
+        cl.addView(tv("Create or reset phone@calls.nir8.invalid in Firebase Authentication. Enter that account's password below; the Vault admin password is used only for setup/migration.", 12f, cMuted), lp(t = 8))
+        cl.addView(phoneAccountPassword, lp(t = 6))
         val clInfo = tv("", 12f, cMuted)
         cl.addView(clInfo, lp(t = 6))
         cl.addView(btn("Connect OneVault") {
             val id = vaultId.text.toString().trim()
             val pass = vaultPassword.text.toString()
-            if (id.isBlank() || pass.isBlank()) { clInfo.text = "Enter your Vault ID and password."; return@btn }
+            val phonePass = phoneAccountPassword.text.toString()
+            if (id.isBlank() || pass.isBlank() || phonePass.isBlank()) { clInfo.text = "Enter your Vault credentials and the separate phone-account password."; return@btn }
             clInfo.text = "Connecting securely…"
-            CloudLog.setupVault(this, id, pass) { ok, msg ->
-                runOnUiThread { clInfo.text = msg; if (ok) vaultPassword.setText(""); updateVaultStatusBadge() }
+            CloudLog.setupVault(this, id, pass, phonePass) { ok, msg ->
+                runOnUiThread { clInfo.text = msg; if (ok) { vaultPassword.setText(""); phoneAccountPassword.setText("") }; updateVaultStatusBadge() }
             }
         }, lp(t = 8))
         cl.addView(btn("Create Vault ID") {
@@ -1285,7 +1322,7 @@ class MainActivity : Activity() {
             Triple(perm(Manifest.permission.CAMERA), "Torch control (Camera permission)", true),
             Triple(perm(Manifest.permission.ACCESS_FINE_LOCATION) || perm(Manifest.permission.ACCESS_COARSE_LOCATION), "Find my device (Location permission)", true),
             Triple(getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_CALL_SCREENING), "Call screening app", true),
-            Triple(android.os.Build.VERSION.SDK_INT >= 29 && getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_SMS), "Default SMS app (CallPilot inbox)", true),
+            Triple(!getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_SMS), "System Messages remains default (recommended until MMS support)", false),
             Triple(android.os.Build.VERSION.SDK_INT >= 29 && getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_DIALER), "Default Phone app (CallPilot dialer)", true),
             Triple(getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName), "Battery unrestricted", true),
             Triple(Settings.canDrawOverlays(this), "Display over other apps", true))

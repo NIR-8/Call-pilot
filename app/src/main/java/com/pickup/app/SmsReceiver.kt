@@ -33,6 +33,9 @@ class SmsReceiver : BroadcastReceiver() {
                     context.contentResolver.insert(Telephony.Sms.Inbox.CONTENT_URI, values)
                 } catch (_: Exception) { }
             }
+            // SMS_RECEIVED is the path used when CallPilot is not the default SMS app.
+            // Notify on both delivery paths; the notification contains no message preview.
+            Notifier.newSms(context, address, receivedAt)
             if (action == Telephony.Sms.Intents.SMS_DELIVER_ACTION ||
                 !context.getSystemService(android.app.role.RoleManager::class.java).isRoleHeld(android.app.role.RoleManager.ROLE_SMS)) {
                 CloudLog.recordIncomingSms(context, address, body, receivedAt)
