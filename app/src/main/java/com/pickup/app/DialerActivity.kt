@@ -205,6 +205,7 @@ class DialerActivity : Activity() {
     }
     private var pendingSimNumber: String? = null
     private var pendingCallNumber: String? = null
+    private var pendingCallAccount: android.telecom.PhoneAccountHandle? = null
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
@@ -212,8 +213,10 @@ class DialerActivity : Activity() {
         when (requestCode) {
             91 -> {
                 val n = pendingCallNumber
+                val account = pendingCallAccount
                 pendingCallNumber = null
-                if (granted && n != null) call(n)
+                pendingCallAccount = null
+                if (granted && n != null) call(n, account)
             }
             92 -> {
                 val n = pendingSimNumber
@@ -243,6 +246,7 @@ class DialerActivity : Activity() {
         if (n.none { it.isDigit() }) return
         if (checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
             pendingCallNumber = n
+            pendingCallAccount = sim
             number.setText(n)
             requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), 91)
             return
