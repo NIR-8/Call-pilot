@@ -1,139 +1,260 @@
 package com.pickup.app
 
+import android.Manifest
 import android.app.Activity
-import android.content.Intent
+import android.app.AlertDialog
+import android.content.*
+import android.content.pm.PackageManager
 import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Bundle
 import android.provider.CallLog
-import android.Manifest
-import android.content.pm.PackageManager
-import android.view.Gravity
-import android.view.View
-import android.view.ViewGroup
+import android.provider.ContactsContract
+import android.telecom.TelecomManager
+import android.view.*
 import android.widget.*
+import java.text.SimpleDateFormat
+import java.util.*
 
-/** Native dial pad and recent-call entry point for Android's default dialer role. */
+/** Dial pad with T9 search over contacts and recents. The pad hides while you scroll. */
 class DialerActivity : Activity() {
+    private data class Row(val number: String, val name: String, val detail: String, val missed: Boolean)
     private lateinit var number: EditText
-    private fun dp(v:Int)=(v*resources.displayMetrics.density+.5f).toInt()
-    private val ink = Color.rgb(28, 28, 30)
-    private val muted = Color.rgb(142, 142, 147)
-    private val teal = Color.rgb(0, 122, 255)
-    private fun surface(color:Int, radius:Int=18, stroke:Int=0): GradientDrawable =
-        GradientDrawable().apply { setColor(color); cornerRadius=dp(radius).toFloat(); if(stroke!=0) setStroke(dp(1),stroke) }
-    private fun label(text:String,size:Float,color:Int,bold:Boolean=false)=TextView(this).apply {
-        this.text=text; textSize=size; setTextColor(color); if(bold) setTypeface(typeface,Typeface.BOLD)
+    private lateinit var pad: LinearLayout
+    private lateinit var fab: TextView
+    private var recents = listOf<Row>()
+    private var contacts = listOf<Row>()
+    private var rows = listOf<Row>()
+    private var tone: ToneGenerator? = null
+    private val adapter = object : BaseAdapter() {
+        override fun getCount() = rows.size
+        override fun getItem(p: Int) = rows[p]
+        override fun getItemId(p: Int) = p.toLong()
+        override fun getView(p: Int, old: View?, parent: ViewGroup): View {
+            val row = rows[p]
+            val box = LinearLayout(this@DialerActivity).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(18), dp(8), dp(12), dp(8)) }
+            val info = LinearLayout(this@DialerActivity).apply { orientation = LinearLayout.VERTICAL }
+            info.addView(label(row.name, 16f, if (row.missed) Color.rgb(200, 40, 40) else Color.rgb(28, 28, 30)))
+            info.addView(label(row.detail, 12f, Color.GRAY))
+            box.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
+            box.addView(label("📞", 20f, Color.BLACK).apply {
+                setPadding(dp(12), dp(10), dp(12), dp(10)); contentDescription = "Call ${row.name}"; setOnClickListener { call(row.number) }
+            })
+            return box
+        }
     }
-    private fun action(text:String, primary:Boolean=false, onClick:()->Unit)=TextView(this).apply {
-        this.text=text; textSize=15f; gravity=Gravity.CENTER; setTypeface(typeface,Typeface.BOLD)
-        setTextColor(if(primary) Color.WHITE else teal); background=surface(if(primary) teal else Color.WHITE,24,if(primary) 0 else Color.rgb(229,229,234))
-        isClickable=true; isFocusable=true; setPadding(dp(18),dp(13),dp(18),dp(13)); setOnClickListener{onClick()}
-    }
-    private fun iconAction(iconRes:Int, description:String, onClick:()->Unit)=ImageView(this).apply {
-        setImageResource(iconRes); imageTintList=android.content.res.ColorStateList.valueOf(teal)
-        contentDescription=description; background=surface(Color.WHITE,24,Color.rgb(229,229,234))
-        setPadding(dp(13),dp(13),dp(13),dp(13)); isClickable=true; isFocusable=true; setOnClickListener{onClick()}
-    }
-    override fun onCreate(state:Bundle?){
+    private fun dp(v: Int) = (v * resources.displayMetrics.density + .5f).toInt()
+    private fun label(t: String, size: Float, color: Int) = TextView(this).apply { text = t; textSize = size; setTextColor(color) }
+
+    override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        window.statusBarColor=Color.rgb(242,242,247); window.navigationBarColor=Color.rgb(242,242,247)
-        @Suppress("DEPRECATION")
-        window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-        number=EditText(this).apply {
-            hint="Enter a name or number"; inputType=android.text.InputType.TYPE_CLASS_PHONE
-            setSingleLine(true); textSize=27f; gravity=Gravity.CENTER
-            setTextColor(ink); setHintTextColor(Color.rgb(142,142,147)); background=surface(Color.WHITE,20,Color.rgb(229,229,234))
-            setPadding(dp(14),dp(10),dp(14),dp(10)); showSoftInputOnFocus=true
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; fitsSystemWindows = true; setBackgroundColor(Color.WHITE) }
+        val body = FrameLayout(this)
+        val list = ListView(this).apply { adapter = this@DialerActivity.adapter }
+        body.addView(list)
+        fab = label("⌨", 28f, Color.WHITE).apply {
+            gravity = Gravity.CENTER; setBackgroundColor(Color.rgb(0, 122, 255)); visibility = View.GONE
+            contentDescription = "Show dial pad"; setOnClickListener { showPad(true) }
         }
-        intent.data?.schemeSpecificPart?.let{number.setText(it)}
-        val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(16),dp(18),dp(12));setBackgroundColor(Color.rgb(242,242,247))}
-        val header=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
-        header.addView(LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}.also{
-            it.addView(label("Phone",27f,ink,true)); it.addView(label("Calls, recents and dialpad",12f,muted))
-        },LinearLayout.LayoutParams(0,-2,1f))
-        header.addView(iconAction(android.R.drawable.ic_menu_myplaces,"Open contacts"){openContacts()},LinearLayout.LayoutParams(dp(48),dp(48)))
-        root.addView(header)
-        root.addView(number,LinearLayout.LayoutParams(-1,dp(68)).apply{topMargin=dp(18);bottomMargin=dp(12)})
-        val controls=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
-        controls.addView(iconAction(android.R.drawable.ic_menu_close_clear_cancel,"Clear number"){number.text.clear()},LinearLayout.LayoutParams(dp(46),dp(46)).apply{rightMargin=dp(8)})
-        controls.addView(iconAction(android.R.drawable.ic_input_delete,"Delete last digit"){if(number.text.isNotEmpty()) number.text.delete(number.text.length-1,number.text.length)},LinearLayout.LayoutParams(dp(46),dp(46)))
-        root.addView(controls)
-        val grid=GridLayout(this).apply{columnCount=3;useDefaultMargins=false}
-        val keys=listOf("1","2","3","4","5","6","7","8","9","*","0","#")
-        keys.forEach{digit->
-            val key=TextView(this).apply{
-                text=digit;gravity=Gravity.CENTER;textSize=25f;setTextColor(ink);background=surface(Color.WHITE,18,Color.rgb(228,236,236))
-                isClickable=true;isFocusable=true;setOnClickListener{number.append(digit)}
+        body.addView(fab, FrameLayout.LayoutParams(dp(60), dp(60), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(18), dp(18)) })
+        root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
+        list.setOnScrollListener(object : AbsListView.OnScrollListener {
+            override fun onScrollStateChanged(v: AbsListView, s: Int) { if (s == AbsListView.OnScrollListener.SCROLL_STATE_TOUCH_SCROLL) showPad(false) }
+            override fun onScroll(v: AbsListView, a: Int, b: Int, c: Int) {}
+        })
+        list.setOnItemClickListener { _, _, p, _ -> number.setText(rows[p].number); number.setSelection(number.length()); showPad(true) }
+        list.setOnItemLongClickListener { _, _, p, _ -> menu(rows[p]); true }
+
+        pad = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, dp(16), dp(6)) }
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        number = EditText(this).apply {
+            hint = "Number or T9 name"; textSize = 26f; gravity = Gravity.CENTER; setSingleLine(true); background = null
+            showSoftInputOnFocus = false
+        }
+        top.addView(number, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(label("⌫", 26f, Color.DKGRAY).apply {
+            setPadding(dp(14), dp(8), dp(14), dp(8)); contentDescription = "Delete"
+            setOnClickListener { val e = number.selectionStart; if (e > 0) number.text.delete(e - 1, e) }
+            setOnLongClickListener { number.text.clear(); true }
+        })
+        pad.addView(top)
+        val letters = mapOf('2' to "ABC", '3' to "DEF", '4' to "GHI", '5' to "JKL", '6' to "MNO", '7' to "PQRS", '8' to "TUV", '9' to "WXYZ", '0' to "+")
+        "123456789*0#".chunked(3).forEach { line ->
+            val h = LinearLayout(this)
+            line.forEach { c ->
+                val key = label(if (letters[c] != null) "$c\n${letters[c]}" else "$c", 20f, Color.BLACK).apply {
+                    gravity = Gravity.CENTER; isClickable = true
+                    setOnClickListener { press(this, c) }
+                    if (c == '0') setOnLongClickListener { number.text.insert(number.selectionStart.coerceAtLeast(0), "+"); true }
+                }
+                h.addView(key, LinearLayout.LayoutParams(0, dp(58), 1f))
             }
-            grid.addView(key,GridLayout.LayoutParams().apply{width=0;height=dp(54);columnSpec=GridLayout.spec(GridLayout.UNDEFINED,1f);setMargins(dp(4),dp(4),dp(4),dp(4))})
+            pad.addView(h)
         }
-        root.addView(grid,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(5)})
-        val callButton=ImageView(this).apply {
-            setImageResource(android.R.drawable.sym_action_call)
-            imageTintList=android.content.res.ColorStateList.valueOf(Color.WHITE)
-            background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.rgb(48,190,105))}
-            setPadding(dp(17),dp(17),dp(17),dp(17)); contentDescription="Place call"
-            isClickable=true; isFocusable=true; setOnClickListener{placeCall()}
-        }
-        root.addView(callButton,LinearLayout.LayoutParams(dp(64),dp(64)).apply{gravity=Gravity.CENTER_HORIZONTAL;topMargin=dp(12)})
-        root.addView(label("RECENT CALLS",11f,muted,true).apply{letterSpacing=.12f},LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(18);bottomMargin=dp(5)})
-        val recents=ListView(this).apply{divider=null;dividerHeight=0;setSelector(android.R.color.transparent)}
-        root.addView(recents,LinearLayout.LayoutParams(-1,0,1f))
-        val rows=loadRecents()
-        recents.adapter=object:BaseAdapter(){
-            override fun getCount()=rows.size
-            override fun getItem(position:Int)=rows[position]
-            override fun getItemId(position:Int)=position.toLong()
-            override fun getView(position:Int,convertView:View?,parent:ViewGroup):View{
-                val row=LinearLayout(this@DialerActivity).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(dp(12),dp(9),dp(12),dp(9));background=surface(Color.WHITE,14)}
-                val info=LinearLayout(this@DialerActivity).apply{orientation=LinearLayout.VERTICAL}
-                info.addView(label(rows[position].second,14f,ink,true));info.addView(label(rows[position].first,12f,muted))
-                row.addView(info,LinearLayout.LayoutParams(0,-2,1f));row.addView(iconAction(android.R.drawable.sym_action_call,"Call ${rows[position].second}"){number.setText(rows[position].first);placeCall()},LinearLayout.LayoutParams(dp(40),dp(40)))
-                return row
-            }
-        }
-        recents.setOnItemClickListener{_,_,p,_->number.setText(rows[p].first);number.setSelection(number.text.length)}
-        if(rows.isEmpty()) root.addView(label("Your recent calls will appear here.",12f,muted))
+        pad.addView(label("Call", 18f, Color.WHITE).apply {
+            gravity = Gravity.CENTER; setBackgroundColor(Color.rgb(30, 150, 90))
+            setOnClickListener { call(number.text.toString()) }
+            setOnLongClickListener { chooseSim(number.text.toString()); true }
+        }, LinearLayout.LayoutParams(-1, dp(52)))
+        root.addView(pad)
+
+        // Keep the approved three-tab navigation from the latest main branch.
         val dock = LinearLayout(this).apply {
-            orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER
-            setPadding(dp(8),dp(7),dp(8),dp(7)); background=surface(Color.WHITE,24,Color.rgb(229,229,234)); elevation=dp(8).toFloat()
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+            setPadding(dp(8), dp(7), dp(8), dp(7))
+            background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(24).toFloat(); setStroke(dp(1), Color.rgb(229,229,234)) }
+            elevation = dp(8).toFloat()
         }
-        fun tab(icon:Int,title:String,selected:Boolean=false,click:()->Unit) {
-            val item=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; isClickable=true; isFocusable=true; contentDescription=title; setOnClickListener{click()} }
-            item.addView(ImageView(this).apply { setImageResource(icon); imageTintList=android.content.res.ColorStateList.valueOf(if(selected) teal else muted) },LinearLayout.LayoutParams(dp(25),dp(25)))
-            item.addView(label(title,10f,if(selected) teal else muted,selected),LinearLayout.LayoutParams(-2,-2))
-            dock.addView(item,LinearLayout.LayoutParams(0,dp(48),1f))
+        fun tab(icon: Int, title: String, selected: Boolean = false, click: () -> Unit) {
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                isClickable = true; isFocusable = true; contentDescription = title
+                setOnClickListener { click() }
+            }
+            item.addView(ImageView(this).apply {
+                setImageResource(icon)
+                imageTintList = android.content.res.ColorStateList.valueOf(if (selected) Color.rgb(0,122,255) else Color.rgb(142,142,147))
+            }, LinearLayout.LayoutParams(dp(25), dp(25)))
+            item.addView(label(title, 10f, if (selected) Color.rgb(0,122,255) else Color.rgb(142,142,147)), LinearLayout.LayoutParams(-2,-2))
+            dock.addView(item, LinearLayout.LayoutParams(0, dp(48), 1f))
         }
-        tab(android.R.drawable.sym_action_call,"Phone",true) {}
-        tab(android.R.drawable.ic_dialog_email,"Messages") { startActivity(Intent(this,SmsAppActivity::class.java)); finish() }
-        tab(android.R.drawable.ic_menu_manage,"Profile") { startActivity(Intent(this,MainActivity::class.java).putExtra("show_profile",true)); finish() }
-        root.addView(dock,LinearLayout.LayoutParams(-1,dp(58)).apply{topMargin=dp(6)})
+        tab(android.R.drawable.sym_action_call, "Phone", true) { showPad(true) }
+        tab(android.R.drawable.ic_dialog_email, "Messages") {
+            startActivity(Intent(this, SmsAppActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+        }
+        tab(android.R.drawable.ic_menu_manage, "Profile") {
+            startActivity(Intent(this, MainActivity::class.java).putExtra("show_profile", true).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+        }
+        root.addView(dock, LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(6) })
+
+        number.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) = filter()
+        })
         setContentView(root)
+        readIntent(intent)
     }
-    private fun placeCall(){
-        val n=number.text.toString().trim()
-        if(n.none{it.isDigit()}){Toast.makeText(this,"Enter a valid number.",Toast.LENGTH_SHORT).show();return}
-        try{
-            if(checkSelfPermission(Manifest.permission.CALL_PHONE)==PackageManager.PERMISSION_GRANTED) startActivity(Intent(Intent.ACTION_CALL,Uri.fromParts("tel",n,null)))
-            else { pendingNumber=n; requestPermissions(arrayOf(Manifest.permission.CALL_PHONE),91) }
-        }catch(e:Exception){Toast.makeText(this,"Could not start call: ${e.message}",Toast.LENGTH_LONG).show()}
+    override fun onNewIntent(i: Intent) { super.onNewIntent(i); readIntent(i) }
+    private fun readIntent(i: Intent) { i.data?.takeIf { it.scheme == "tel" }?.let { number.setText(it.schemeSpecificPart); showPad(true) } }
+    override fun onResume() { super.onResume(); tone = try { ToneGenerator(AudioManager.STREAM_DTMF, 60) } catch (_: Exception) { null }; load() }
+    override fun onPause() { tone?.release(); tone = null; super.onPause() }
+
+    private fun showPad(show: Boolean) { pad.visibility = if (show) View.VISIBLE else View.GONE; fab.visibility = if (show) View.GONE else View.VISIBLE }
+    private fun press(v: View, c: Char) {
+        v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        if (getSystemService(AudioManager::class.java).ringerMode == AudioManager.RINGER_MODE_NORMAL)
+            tone?.startTone(when (c) { '*' -> ToneGenerator.TONE_DTMF_S; '#' -> ToneGenerator.TONE_DTMF_P; else -> c - '0' }, 120)
+        number.text.insert(number.selectionStart.coerceAtLeast(0), c.toString())
     }
-    private var pendingNumber:String?=null
-    override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray){
-        super.onRequestPermissionsResult(requestCode,permissions,grantResults)
-        if(requestCode==91 && grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED) pendingNumber?.let{startActivity(Intent(Intent.ACTION_CALL,Uri.fromParts("tel",it,null)))}
-        pendingNumber=null
+    private fun t9(name: String) = name.lowercase().split(" ").map { w ->
+        w.mapNotNull { ch -> "abcdefghijklmnopqrstuvwxyz".indexOf(ch).takeIf { it >= 0 }?.let { "22233344455566677778889999"[it] } }.joinToString("") }
+    private fun filter() {
+        val q = number.text.toString().filter { it.isDigit() }
+        rows = if (q.isEmpty()) recents else (contacts + recents).filter { r ->
+            r.number.filter { it.isDigit() }.contains(q) || t9(r.name).let { w -> w.indices.any { w.drop(it).joinToString("").startsWith(q) } }
+        }.distinctBy { it.number.filter { c -> c.isDigit() }.takeLast(10) }
+        adapter.notifyDataSetChanged()
     }
-    private fun openContacts(){try{startActivity(Intent(this,ContactDirectoryActivity::class.java))}catch(e:Exception){Toast.makeText(this,"Could not open contacts: ${e.message}",Toast.LENGTH_SHORT).show()}}
-    private fun loadRecents():List<Pair<String,String>>{
-        val out=mutableListOf<Pair<String,String>>()
-        if(checkSelfPermission(Manifest.permission.READ_CALL_LOG)!=PackageManager.PERMISSION_GRANTED)return out
-        try{contentResolver.query(CallLog.Calls.CONTENT_URI,arrayOf(CallLog.Calls.NUMBER,CallLog.Calls.CACHED_NAME,CallLog.Calls.DATE),null,null,CallLog.Calls.DATE+" DESC")?.use{c->
-            while(c.moveToNext()&&out.size<20){val n=c.getString(0).orEmpty();if(n.isNotBlank())out.add(n to (c.getString(1).orEmpty().ifBlank{"Unknown"}))}
-        }}catch(_:Exception){}
-        return out
+    private fun load() {
+        Thread {
+            val calls = mutableListOf<Row>(); val people = mutableListOf<Row>()
+            try {
+                if (checkSelfPermission(Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED)
+                    contentResolver.query(CallLog.Calls.CONTENT_URI, arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.CACHED_NAME, CallLog.Calls.DATE, CallLog.Calls.TYPE), null, null, CallLog.Calls.DATE + " DESC")?.use { c ->
+                        val f = SimpleDateFormat("d MMM, h:mm a", Locale.getDefault())
+                        var count = 1
+                        var read = 0
+                        while (c.moveToNext() && read++ < 300) {
+                            val n = c.getString(0).orEmpty(); if (n.isBlank()) continue
+                            val last = calls.lastOrNull()
+                            if (last != null && last.number == n) {
+                                count++
+                                calls[calls.lastIndex] = last.copy(detail = last.detail.substringBefore("  ×") + "  ×$count")
+                                continue
+                            }
+                            count = 1
+                            val type = c.getInt(3)
+                            val kind = when (type) { CallLog.Calls.INCOMING_TYPE -> "Incoming"; CallLog.Calls.OUTGOING_TYPE -> "Outgoing"; CallLog.Calls.MISSED_TYPE -> "Missed"; else -> "Declined" }
+                            calls.add(Row(n, c.getString(1).orEmpty().ifBlank { n }, "$kind · ${f.format(Date(c.getLong(2)))}", type == CallLog.Calls.MISSED_TYPE))
+                        }
+                    }
+                if (checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED)
+                    contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME), null, null, null)?.use { c ->
+                        while (c.moveToNext()) people.add(Row(c.getString(0).orEmpty(), c.getString(1).orEmpty(), c.getString(0).orEmpty(), false))
+                    }
+            } catch (_: Exception) {}
+            runOnUiThread { recents = calls; contacts = people; filter() }
+        }.start()
+    }
+    private fun menu(r: Row) {
+        AlertDialog.Builder(this).setTitle(r.name).setItems(arrayOf("Call", "Call with SIM…", "Message", "Copy number", "Add to contacts")) { _, w ->
+            try {
+                when (w) {
+                    0 -> call(r.number)
+                    1 -> chooseSim(r.number)
+                    2 -> startActivity(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", r.number, null)))
+                    3 -> getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("number", r.number))
+                    4 -> startActivity(Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI).putExtra(ContactsContract.Intents.Insert.PHONE, r.number))
+                }
+            } catch (e: Exception) { Toast.makeText(this, "No app can do that", Toast.LENGTH_SHORT).show() }
+        }.show()
+    }
+    private var pendingSimNumber: String? = null
+    private var pendingCallNumber: String? = null
+    private var pendingCallAccount: android.telecom.PhoneAccountHandle? = null
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+        when (requestCode) {
+            91 -> {
+                val n = pendingCallNumber
+                val account = pendingCallAccount
+                pendingCallNumber = null
+                pendingCallAccount = null
+                if (granted && n != null) call(n, account)
+            }
+            92 -> {
+                val n = pendingSimNumber
+                pendingSimNumber = null
+                if (n != null) {
+                    if (granted) chooseSim(n) else call(n)
+                }
+            }
+        }
+    }
+
+    private fun chooseSim(n: String) {
+        try {
+            if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
+                pendingSimNumber = n
+                requestPermissions(arrayOf(Manifest.permission.READ_PHONE_STATE), 92)
+                return
+            }
+            val tm = getSystemService(TelecomManager::class.java)
+            val sims = tm.callCapablePhoneAccounts
+            if (sims.size < 2) { call(n); return }
+            AlertDialog.Builder(this).setTitle("Call using")
+                .setItems(sims.map { tm.getPhoneAccount(it)?.label?.toString() ?: "SIM" }.toTypedArray()) { _, i -> call(n, sims[i]) }.show()
+        } catch (_: SecurityException) { call(n) }
+    }
+    private fun call(n: String, sim: android.telecom.PhoneAccountHandle? = null) {
+        if (n.none { it.isDigit() }) return
+        if (checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+            pendingCallNumber = n
+            pendingCallAccount = sim
+            number.setText(n)
+            requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), 91)
+            return
+        }
+        try {
+            val i = Intent(Intent.ACTION_CALL, Uri.fromParts("tel", n, null))
+            if (sim != null) i.putExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, sim)
+            startActivity(i)
+        } catch (e: Exception) { Toast.makeText(this, "Could not start the call", Toast.LENGTH_LONG).show() }
     }
 }
