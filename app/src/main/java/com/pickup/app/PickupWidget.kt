@@ -53,9 +53,6 @@ class PickupWidget : AppWidgetProvider() {
         private fun broadcast(c: Context, action: String, code: Int) =
             PendingIntent.getBroadcast(c, code, Intent(c, PickupWidget::class.java).setAction(action), FLAGS)
 
-        private fun busyBtn(c: Context, mins: Int, code: Int) =
-            PendingIntent.getBroadcast(c, code, Intent(c, PickupWidget::class.java).setAction(ACTION_QUICK).putExtra("m", mins), FLAGS)
-
             /** "8:00 PM", or "tomorrow 8:00 PM" when it is not today. */
             private fun at(c: Context, ms: Long): String {
                 val t = android.text.format.DateFormat.getTimeFormat(c).format(Date(ms))
@@ -65,8 +62,6 @@ class PickupWidget : AppWidgetProvider() {
 
         fun build(c: Context): RemoteViews {
             val v = RemoteViews(c.packageName, R.layout.widget_pickup)
-            val until = Store.busyUntil(c)
-            val active = until > System.currentTimeMillis()
             val good = android.graphics.Color.parseColor("#00796B")
             val bad = android.graphics.Color.parseColor("#B71C1C")
             val on = Store.flag(c, "enabled", true)
@@ -87,7 +82,6 @@ class PickupWidget : AppWidgetProvider() {
             v.setTextColor(R.id.battery, if (lvl in 0..15 && !chg) bad else good)
             v.setTextViewText(R.id.status, when {
                 !on -> "Pickup OFF · calls ring normally"
-                active -> "Handling your calls"
                 curSch != null -> Store.scheduleName(c, curSch) + " until " + at(c, Store.scheduleEnd(c, curSch))
                 else -> "Listening for calls"
             })
@@ -98,11 +92,6 @@ class PickupWidget : AppWidgetProvider() {
             v.setTextViewText(R.id.offline, if (off) "Offline" else "Online")
             v.setTextColor(R.id.offline, if (off) bad else good)
             v.setOnClickPendingIntent(R.id.offline, broadcast(c, ACTION_OFFLINE, 94))
-            // Busy button: opens the time chooser (BusyTimeActivity); red and shows the end time while busy mode is running
-            v.setTextViewText(R.id.busy, if (active) "Busy\n" + at(c, until) else "Busy")
-            v.setInt(R.id.busy, "setBackgroundResource", if (active) R.drawable.busy_on_bg else R.drawable.busy_bg)
-            v.setOnClickPendingIntent(R.id.busy, PendingIntent.getActivity(c, 89,
-                Intent(c, BusyTimeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), FLAGS))
             return v
         }
 

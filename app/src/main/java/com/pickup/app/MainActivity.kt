@@ -37,7 +37,7 @@ class MainActivity : Activity() {
     private lateinit var vaultStatusLabel: TextView
     private lateinit var vaultStatusDot: TextView
     private lateinit var setupCard: View
-    private lateinit var busyRefresh: () -> Unit
+    private var busyRefresh: () -> Unit = {}
     private var annRefresh: () -> Unit = {}
     private var handledRefresh: () -> Unit = {}
     private var dashRefresh: () -> Unit = {}
@@ -125,7 +125,7 @@ class MainActivity : Activity() {
     private fun resumeDashboardWork() {
         try {
             if (shownOffline != Net.offline(this)) { recreate(); return }
-            refreshStatus(); busyRefresh(); annRefresh(); handledRefresh(); dashRefresh()
+            refreshStatus(); annRefresh(); handledRefresh(); dashRefresh()
             startDash(); Heartbeat.schedule(this); LiveService.sync(this)
             PickupWidget.refresh(this); Updater.autoCheck(this)
         } catch (e: Throwable) { }
@@ -620,22 +620,16 @@ class MainActivity : Activity() {
         dashRefresh = {
             val now = System.currentTimeMillis()
             val pOn = Store.flag(this, "enabled", true)
-            val bu = Store.busyUntil(this)
-            val busyOn = bu > now
             val curSch = Store.activeSchedule(this)
             val nxt = Store.nextSchedule(this)
             val netOff = Net.offline(this)
             val schEnd = if (curSch != null) Store.scheduleEnd(this, curSch) else 0L
             when {
                 !pOn -> { dashHead.text = "CallPilot is OFF"; dashHead.setTextColor(cBad); dashSub.text = "Every call rings normally" }
-                busyOn -> { dashHead.text = "Busy mode is ON"; dashHead.setTextColor(cPrimaryDark); dashSub.text = "Handling all calls until ${clock(bu)}  (${timeLeft(bu)})" }
                 curSch != null -> { dashHead.text = Store.scheduleName(this, curSch) + " is ON"; dashHead.setTextColor(cPrimaryDark); dashSub.text = "Auto-handling calls until ${clock(schEnd)}  (${timeLeft(schEnd)})" }
                 else -> { dashHead.text = "Listening for calls"; dashHead.setTextColor(cPrimaryDark); dashSub.text = "Asking you by voice on every call" }
             }
             dashRows.removeAllViews()
-            val missed = if (busyOn) Store.busyCallers(this).size else 0
-            dRow(if (busyOn) 1 else 0, "Busy mode",
-                if (busyOn) "ON until ${clock(bu)}  (${timeLeft(bu)})" + (if (missed > 0) "\n$missed caller${if (missed == 1) "" else "s"} so far" else "") else "Off")
             if (curSch != null) dRow(1, "Schedule", "${Store.scheduleName(this, curSch)} until ${clock(schEnd)}  (${timeLeft(schEnd)})")
             else if (nxt != null) dRow(0, "Schedule", "None active now. Next: ${Store.scheduleName(this, nxt.first)}, ${clock(nxt.second)}")
             else dRow(0, "Schedule", "None switched on")
@@ -689,21 +683,11 @@ class MainActivity : Activity() {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
             })
         steps.forEach { (t, a) -> setup.addView(btn(t, false, a), lp(t = 6)) }
-        setup.addView(btn("Grant torch & location permissions") { requestDeviceControlPermissionsIfNeeded(true) }, lp(t = 8))
-        setup.addView(btn("Open CallPilot app permissions") {
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-        }, lp(t = 6))
         setup.addView(btn("Allow location when phone is locked (optional)") {
             Toast.makeText(this, "In App permissions → Location, choose Allow all the time if Android offers it. Find my device still requests a one-time fix only.", Toast.LENGTH_LONG).show()
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         }, lp(t = 6))
         setup.addView(tv("Torch needs Camera permission. Find my device needs Location permission. Remote location while the app is closed may additionally need Allow all the time. CallPilot requests location only when you use Find my device; it does not continuously track. If Android has permanently denied a permission, open App permissions above and enable it manually. If Send SMS stays red: open App settings, tap the three dots, choose Allow restricted settings, then grant again.", 12f, cMuted), lp(t = 10))
-
-        // ---------- first-party phone and SMS surfaces ----------
-        val phone = card("Phone", "Dial numbers, browse recent calls and open contacts")
-        phone.addView(btn("Open dial pad") { startActivity(Intent(this, DialerActivity::class.java)) }, lp(t = 8))
-        val messages = card("Messages", "Your SMS inbox and conversations")
-        messages.addView(btn("Open inbox") { startActivity(Intent(this, SmsAppActivity::class.java)) }, lp(t = 8))
 
         // ---------- central configuration menu ----------
         val configure = card("Configure", "All call behaviour, gestures, announcements and voice preferences")
@@ -742,33 +726,6 @@ class MainActivity : Activity() {
             "Sends a courtesy SMS but leaves call-waiting behavior unchanged"))
         missed.addView(field("I'm already on another call. I'll call you back as soon as I'm free.", "busyline_msg"), lp(t = 2))
         missed.addView(tv("Requires the Call history permission in Setup. If Android or the phone manufacturer blocks call-log access, CallPilot will record that it could not verify the missed call and will not send a duplicate or uncertain SMS.", 12f, cMuted), lp(t = 8))
-
-        // ---------- busy ----------
-        val busy = card("Busy mode", "Handle every call for a while")
-        val busyInfo = tv("", 14f, cMuted)
-        busy.addView(busyInfo, lp(t = 8))
-        val busyRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val busyBtns = mutableListOf<Pair<Button, Int>>()
-        fun busyActive() = sp.getLong("busy_until", 0L) > System.currentTimeMillis()
-        busyRefresh = {
-            val u = sp.getLong("busy_until", 0L)
-            val chosen = if (busyActive()) sp.getInt("busy_h", 0) else 0
-            busyInfo.text = if (busyActive()) "Busy until " + java.text.SimpleDateFormat("h:mm a", Locale.getDefault()).format(java.util.Date(u)) else "Busy mode is off"
-            busyInfo.setTextColor(if (busyActive()) cPrimaryDark else cMuted)
-            busyBtns.forEach { (bt, h) ->
-                val sel = h == chosen
-                bt.background = if (sel) shape(cPrimary, 12) else shape(cCard, 12, 1, cPrimary)
-                bt.setTextColor(if (sel) Color.WHITE else cPrimary)
-            }
-        }
-        for (h in listOf(1, 2, 4, 0)) {
-            val bt = btn(if (h == 0) "Off" else "${h}h") {
-                sp.edit().putLong("busy_until", if (h == 0) 0L else System.currentTimeMillis() + h * 3_600_000L).putInt("busy_h", h).putInt("busy_voice_mins", 0).remove("busy_custom").apply(); if (h == 0) Notifier.summary(this); busyRefresh(); PickupWidget.refresh(this)
-            }
-            busyBtns.add(bt to h)
-            busyRow.addView(bt, lp(0, wt = 1f, l = 3, r = 3))
-        }
-        busy.addView(busyRow, lp(t = 8))
 
         // ---------- handled calls ----------
         val hc = card("Handled calls", "Automatically cleared after 6 days; use Clear to remove them sooner")

@@ -26,11 +26,6 @@
         </LinearLayout>
     </LinearLayout>
     <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical">
-        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
-            <TextView android:id="@+id/busy" android:layout_width="104dp" android:layout_height="46dp"
-                android:gravity="center" android:maxLines="2" android:text="Busy" android:textColor="#FFFFFF"
-                android:textSize="14sp" android:textStyle="bold" android:background="@drawable/busy_bg"/>
-        </LinearLayout>
         <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="6dp">
             <TextView android:id="@+id/power" android:layout_width="72dp" android:layout_height="28dp" android:gravity="center"
                 android:singleLine="true" android:text="CallPilot on" android:textColor="#00796B" android:textSize="11sp" android:background="@drawable/pill_bg"/>
