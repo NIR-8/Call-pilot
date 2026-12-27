@@ -82,7 +82,6 @@ class PickupWidget : AppWidgetProvider() {
             v.setTextColor(R.id.battery, if (lvl in 0..15 && !chg) bad else good)
             v.setTextViewText(R.id.status, when {
                 !on -> "Pickup OFF · calls ring normally"
-                active -> "Handling your calls"
                 curSch != null -> Store.scheduleName(c, curSch) + " until " + at(c, Store.scheduleEnd(c, curSch))
                 else -> "Listening for calls"
             })
