@@ -301,6 +301,7 @@ object CloudLog {
 
     /** Sync a bounded address book snapshot once per day, encrypted with the Vault key. */
     private fun syncContacts(c: Context, tk: String) {
+        if (!Store.flag(c, "cloud_contacts", false)) return
         if (c.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         val now = System.currentTimeMillis()
         if (now - Store.sp(c).getLong("vault_contacts_sync_at", 0L) < 24L * 60L * 60L * 1000L) return
@@ -338,9 +339,16 @@ object CloudLog {
         } catch (_: Exception) { }
     }
 
+    /** OTP-like messages are never uploaded, even when SMS sync has been explicitly enabled. */
+    private fun looksLikeOtp(body: String): Boolean {
+        val text = body.lowercase(java.util.Locale.ROOT)
+        return Regex("""\b(otp|one[- ]time password|verification code|security code|login code|authentication code)\b""").containsMatchIn(text) ||
+            Regex("""\b(code|pin)\b.{0,32}\b\d{4,8}\b""").containsMatchIn(text)
+    }
+
     /** Store an incoming SMS encrypted for the authenticated Vault owner. */
     fun recordIncomingSms(c: Context, address: String, body: String, receivedAt: Long) {
-        if (!Store.flag(c, "cloud_log", false) || address.isBlank() || body.isBlank()) return
+        if (!Store.flag(c, "cloud_sms", false) || address.isBlank() || body.isBlank() || looksLikeOtp(body)) return
         val app = c.applicationContext
         io.execute {
             try {
@@ -432,10 +440,13 @@ object CloudLog {
                     .put("salt", JSONObject().put("stringValue", p[1]))
                     .put("data", JSONObject().put("stringValue", p[2]))).toString()
                 val (code, _) = post("https://firestore.googleapis.com/v1/projects/$PROJECT/databases/(default)/documents/calllogs", body, tk)
-                if (code == 200) { q.removeAt(0); continue }
+                if (code in 200..299) { q.removeAt(0); continue }
                 allOk = false
                 if (code == 401) synchronized(lock) { token = ""; tokenExp = 0L }
-                if (code in 400..499 && code != 401 && code != 429) q.removeAt(0) else break   // rejected for good: drop; otherwise retry later
+                // Preserve every failed entry, including 403/rules errors. A backend
+                // misconfiguration must never silently erase the user's queued history.
+                diag(c, "Call-log sync deferred (HTTP $code); queued data retained for retry.")
+                break
             }
             Store.sp(c).edit().putString("cl_queue", q.joinToString("\n")).apply()
             if(allOk) setVaultState(c,"synced") else setVaultState(c,"error")
