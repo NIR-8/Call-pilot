@@ -899,8 +899,8 @@ class MainActivity : Activity() {
             setPadding(dp(10), 0, dp(10), dp(5))
         }
         shell.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        dockItem(android.R.drawable.sym_action_call, "Phone") { startActivity(Intent(this, DialerActivity::class.java)) }
-        dockItem(android.R.drawable.ic_dialog_email, "Messages") { startActivity(Intent(this, SmsAppActivity::class.java)) }
+        dockItem(android.R.drawable.sym_action_call, "Phone") { startActivity(Intent(this, DialerActivity::class.java)); finish() }
+        dockItem(android.R.drawable.ic_dialog_email, "Messages") { startActivity(Intent(this, SmsAppActivity::class.java)); finish() }
         dockItem(android.R.drawable.ic_menu_manage, "Profile", true) { scroll.smoothScrollTo(0, 0) }
         shell.addView(dock, LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(5) })
         setContentView(shell)
