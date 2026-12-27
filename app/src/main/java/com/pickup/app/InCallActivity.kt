@@ -108,7 +108,7 @@ class InCallActivity : Activity() {
             speakerEnabled = !speakerEnabled
             val service = CallSession.service
             val audio = service?.callAudioState
-            if (speakerEnabled && audio != null && audio.supportedRouteMask and CallAudioState.ROUTE_SPEAKER == 0) {
+            if (speakerEnabled && audio != null && (audio.supportedRouteMask and CallAudioState.ROUTE_SPEAKER) == 0) {
                 speakerEnabled = false
                 Toast.makeText(this, "Speaker route is unavailable", Toast.LENGTH_SHORT).show()
             } else {
@@ -157,7 +157,7 @@ class InCallActivity : Activity() {
 
     private fun updateControls() {
         muteButton.text = if (CallSession.service?.callAudioState?.isMuted == true) "Unmute" else "Mute"
-        speakerEnabled = (CallSession.service?.callAudioState?.route ?: 0) and CallAudioState.ROUTE_SPEAKER != 0
+        speakerEnabled = ((CallSession.service?.callAudioState?.route ?: 0) and CallAudioState.ROUTE_SPEAKER) != 0
         speakerButton.text = if (speakerEnabled) "Speaker on" else "Speaker"
         holdButton.text = if (CallSession.currentCall?.state == Call.STATE_HOLDING || held) "Resume" else "Hold"
     }
