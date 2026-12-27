@@ -24,11 +24,13 @@ class CallScreener : CallScreeningService() {
     private fun ringOut() = Store.flag(this, "ringout", true)
 
     /** Never speak over a silent/vibrate phone or while Android Do Not Disturb is active. */
-    private fun announcementAllowed(): Boolean = try {
-        val audio = getSystemService(AudioManager::class.java)
-        if (audio.ringerMode != AudioManager.RINGER_MODE_NORMAL) return false
-        Settings.Global.getInt(contentResolver, "zen_mode", 0) == 0
-    } catch (_: Exception) { false }
+    private fun announcementAllowed(): Boolean {
+        return try {
+            val audio = getSystemService(AudioManager::class.java)
+            audio.ringerMode == AudioManager.RINGER_MODE_NORMAL &&
+                Settings.Global.getInt(contentResolver, "zen_mode", 0) == 0
+        } catch (_: Exception) { false }
+    }
 
     /** Handled calls either ring out silently (no busy tone; carrier voicemail can pick up) or are rejected (busy tone). */
     private fun declineResponse(skipNotification: Boolean = false): CallResponse {
