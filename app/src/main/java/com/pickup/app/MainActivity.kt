@@ -1050,6 +1050,28 @@ class MainActivity : Activity() {
         dockItem(android.R.drawable.ic_dialog_email, "Messages") { startActivity(Intent(this, SmsAppActivity::class.java)) }
         shell.addView(dock, LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(5) })
         setContentView(shell)
+        // Prevent labels and controls from colliding on narrow screens or with large
+        // Android display/font settings. Single-line text shrinks only as much as needed;
+        // multi-line body copy keeps its chosen size and wraps naturally.
+        fun applyResponsiveText(parent: View) {
+            if (parent is TextView && parent !is EditText) {
+                parent.includeFontPadding = true
+                parent.breakStrategy = android.text.Layout.BREAK_STRATEGY_HIGH_QUALITY
+                parent.hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NORMAL
+                if (parent.maxLines == 1 || parent.isSingleLine) {
+                    val maxSp = parent.textSize / resources.displayMetrics.scaledDensity
+                    val minSp = minOf(10f, maxSp).coerceAtLeast(8f)
+                    parent.setAutoSizeTextTypeUniformWithConfiguration(
+                        minSp.toInt(), maxSp.toInt().coerceAtLeast(minSp.toInt()), 1,
+                        android.util.TypedValue.COMPLEX_UNIT_SP
+                    )
+                }
+            }
+            if (parent is ViewGroup) {
+                for (i in 0 until parent.childCount) applyResponsiveText(parent.getChildAt(i))
+            }
+        }
+        applyResponsiveText(shell)
         try {
             if (android.os.Build.VERSION.SDK_INT >= 30) {
                 val f = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
