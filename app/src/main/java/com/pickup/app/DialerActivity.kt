@@ -66,7 +66,7 @@ class DialerActivity : Activity() {
             grid.addView(key,GridLayout.LayoutParams().apply{width=0;height=dp(54);columnSpec=GridLayout.spec(GridLayout.UNDEFINED,1f);setMargins(dp(4),dp(4),dp(4),dp(4))})
         }
         root.addView(grid,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(5)})
-        root.addView(action("●   Call"){placeCall()},LinearLayout.LayoutParams(-1,dp(52)).apply{topMargin=dp(8)})
+        root.addView(action("●   Call", primary=true){placeCall()},LinearLayout.LayoutParams(-1,dp(52)).apply{topMargin=dp(8)})
         root.addView(label("RECENT CALLS",11f,muted,true).apply{letterSpacing=.12f},LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(18);bottomMargin=dp(5)})
         val recents=ListView(this).apply{divider=null;dividerHeight=0;setSelector(android.R.color.transparent)}
         root.addView(recents,LinearLayout.LayoutParams(-1,0,1f))
