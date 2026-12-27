@@ -819,7 +819,9 @@ class MainActivity : Activity() {
 
         // ---------- shared OneVault account ----------
         val cl = card("OneVault connection", "CallPilot uses the same Vault account as OneVault for encrypted call logs and remote controls")
-        cl.addView(sw("Send call log to OneVault", "cloud_log", false, "Encrypted call events sync to your Vault account"))
+        cl.addView(sw("Send call log to OneVault", "cloud_log", false, "Only call events; encrypted before upload"))
+        cl.addView(sw("Sync SMS to OneVault", "cloud_sms", false, "Separate consent; disabled by default. OTP and verification messages are excluded."))
+        cl.addView(sw("Sync contacts to OneVault", "cloud_contacts", false, "Separate consent; uploads an encrypted address-book snapshot once per day."))
         cl.addView(sw("Instant commands", "live_cmds", false, "Keeps remote call controls responsive") { LiveService.sync(this) })
         val vaultId = EditText(this).apply {
             hint = "Vault user ID"; textSize = 14f; setSingleLine(true)
