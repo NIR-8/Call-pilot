@@ -630,9 +630,6 @@ class MainActivity : Activity() {
                 else -> { dashHead.text = "Listening for calls"; dashHead.setTextColor(cPrimaryDark); dashSub.text = "Asking you by voice on every call" }
             }
             dashRows.removeAllViews()
-            val missed = if (busyOn) Store.busyCallers(this).size else 0
-            dRow(if (busyOn) 1 else 0, "Busy mode",
-                if (busyOn) "ON until ${clock(bu)}  (${timeLeft(bu)})" + (if (missed > 0) "\n$missed caller${if (missed == 1) "" else "s"} so far" else "") else "Off")
             if (curSch != null) dRow(1, "Schedule", "${Store.scheduleName(this, curSch)} until ${clock(schEnd)}  (${timeLeft(schEnd)})")
             else if (nxt != null) dRow(0, "Schedule", "None active now. Next: ${Store.scheduleName(this, nxt.first)}, ${clock(nxt.second)}")
             else dRow(0, "Schedule", "None switched on")
