@@ -304,7 +304,25 @@ object CloudLog {
         require(servicePassword.length >= 6) { "Enter the password for Firebase account phone@calls.nir8.in." }
         val result = authRequest(EMAIL, servicePassword)
         if (result.first == 200) return JSONObject(result.second)
-        throw IllegalStateException("The dedicated phone account could not sign in (HTTP " + result.first + "). Create or reset phone@calls.nir8.in in Firebase Authentication, then enter its password here. CallPilot will not use or store your Vault admin password for background sync.")
+
+        // Firebase Identity Toolkit returns a structured error code in the response body.
+        // Preserve that diagnostic so users can distinguish a wrong password from a
+        // missing/disabled account, a blocked provider, or an invalid API key.
+        val firebaseCode = try {
+            JSONObject(result.second).optJSONObject("error")?.optString("message", "")?.substringBefore(" : ")
+                ?.takeIf { it.isNotBlank() } ?: "UNKNOWN_ERROR"
+        } catch (_: Exception) { "UNKNOWN_ERROR" }
+        val reason = when (firebaseCode) {
+            "EMAIL_NOT_FOUND" -> "Firebase Authentication has no account named phone@calls.nir8.in."
+            "INVALID_PASSWORD", "INVALID_LOGIN_CREDENTIALS" -> "The password for phone@calls.nir8.in is incorrect."
+            "USER_DISABLED" -> "The Firebase account phone@calls.nir8.in is disabled."
+            "OPERATION_NOT_ALLOWED" -> "Email/password sign-in is disabled for this Firebase project."
+            "API_KEY_INVALID", "INVALID_API_KEY" -> "The Firebase API key configured in CallPilot is invalid."
+            "INVALID_EMAIL" -> "The configured phone-service email address is invalid."
+            "TOO_MANY_ATTEMPTS_TRY_LATER" -> "Firebase temporarily blocked sign-in attempts. Wait before retrying."
+            else -> "Firebase returned $firebaseCode."
+        }
+        throw IllegalStateException("Phone service sign-in failed (HTTP " + result.first + "): " + reason + " CallPilot will not use your Vault admin password for background sync.")
     }
 
     // Legacy passphrase-as-Firebase-password setup removed. New connections must use setupVault().
