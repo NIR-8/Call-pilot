@@ -351,7 +351,7 @@ class MainActivity : Activity() {
             val key = "open_" + title
             val store = Store.sp(this)
             fun show(open: Boolean) { body.visibility = if (open) View.VISIBLE else View.GONE; arrow.rotation = if (open) 90f else 0f }
-            show(store.getBoolean(key, title == "Right now" || title == "Setup" || title == "Configure"))
+            show(store.getBoolean(key, title == "Right now"))
             head.setOnClickListener {
                 val o = body.visibility != View.VISIBLE
                 show(o); store.edit().putBoolean(key, o).apply()
