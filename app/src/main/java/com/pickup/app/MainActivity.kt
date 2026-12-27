@@ -52,16 +52,16 @@ class MainActivity : Activity() {
     private val ringtonePickerRequest = 731
 
     // ---- palette ----
-    private val cPrimary = Color.parseColor("#00796B")
-    private val cPrimaryDark = Color.parseColor("#004D40")
-    private val cTint = Color.parseColor("#E0F2F1")
-    private val cBg = Color.parseColor("#F4F6F6")
+    private val cPrimary = Color.parseColor("#007AFF")
+    private val cPrimaryDark = Color.parseColor("#0051A8")
+    private val cTint = Color.parseColor("#EAF2FF")
+    private val cBg = Color.parseColor("#F2F2F7")
     private val cCard = Color.WHITE
-    private val cText = Color.parseColor("#1C2B2A")
-    private val cMuted = Color.parseColor("#5F6F6E")
-    private val cLine = Color.parseColor("#D5DDDC")
-    private val cOk = Color.parseColor("#2E7D32")
-    private val cBad = Color.parseColor("#C62828")
+    private val cText = Color.parseColor("#1C1C1E")
+    private val cMuted = Color.parseColor("#8E8E93")
+    private val cLine = Color.parseColor("#E5E5EA")
+    private val cOk = Color.parseColor("#34C759")
+    private val cBad = Color.parseColor("#FF3B30")
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density + 0.5f).toInt()
     private fun shape(fill: Int, radius: Int, stroke: Int = 0, strokeColor: Int = cLine) = GradientDrawable().apply {
@@ -338,7 +338,7 @@ class MainActivity : Activity() {
         }
         fun card(title: String, subtitle: String? = null): LinearLayout {
             val outer = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL; background = shape(cCard, 14, 1)
+                orientation = LinearLayout.VERTICAL; background = shape(cCard, 18, 1)
                 setPadding(dp(16), dp(2), dp(16), dp(2))
             }
             val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(14)) }
@@ -1027,7 +1027,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             setPadding(dp(8), dp(7), dp(8), dp(7))
-            background = shape(Color.WHITE, 22, 1, Color.parseColor("#E7ECEC"))
+            background = shape(Color.WHITE, 24, 1, Color.parseColor("#E5E5EA"))
             elevation = dp(8).toFloat()
         }
         fun dockItem(iconRes: Int, title: String, selected: Boolean = false, action: () -> Unit) {
@@ -1389,7 +1389,7 @@ class MainActivity : Activity() {
         })
         val good = items.count { it.first }
         readyPill.text = if (good == items.size) "\u2713 All set" else "$good of ${items.size} ready - finish Setup"
-        readyPill.background = shape(if (good == items.size) Color.parseColor("#2E7D32") else Color.parseColor("#E65100"), 20)
+        readyPill.background = shape(if (good == items.size) Color.parseColor("#34C759") else Color.parseColor("#E65100"), 20)
         setupCard.visibility = if (good == items.size) View.GONE else View.VISIBLE
     }
 
