@@ -83,7 +83,9 @@ class ContactDirectoryActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray){
         super.onRequestPermissionsResult(requestCode,permissions,grantResults)
         if(requestCode==61&&grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED)load()
-        else if(requestCode==61)Toast.makeText(this,"Allow Contacts access to show your directory.",Toast.LENGTH_LONG).show()
+        else if(requestCode==61) {
+            Toast.makeText(this,"Contacts permission is off. Enable it in Android settings to view your address book.",Toast.LENGTH_LONG).show()
+        }
     }
     private fun load(){
         val found=mutableListOf<Entry>()
@@ -96,7 +98,8 @@ class ContactDirectoryActivity : Activity() {
     }
     private fun render(query:String){
         val q=query.trim().lowercase()
-        visible=entries.filter{it.name.lowercase().contains(q)||it.phone.contains(q)}
+        val digits=q.filter{it.isDigit()}
+        visible=entries.filter{it.name.lowercase().contains(q)||(digits.isNotEmpty()&&it.phone.filter{ch->ch.isDigit()}.contains(digits))}
         list.adapter=object:BaseAdapter(){
             override fun getCount()=visible.size
             override fun getItem(position:Int)=visible[position]
