@@ -200,21 +200,24 @@ object CloudLog {
                         throw IllegalStateException("Could not save the Pickup Vault migration status (HTTP " + markerCode + ").")
                     }
                 }
+                // The administrator token is used only for the one-time migration above.
+                // All background sync uses the narrower phone@calls.nir8.invalid identity.
+                val (phoneSigned, phonePassword) = phoneServiceAccount(u, password)
                 val sealedKey = sealLocalSecret(key)
                 Store.sp(app).edit().putString("cl_salt", salt).putString("cl_key_enc", sealedKey.first)
                     .putString("cl_key_iv", sealedKey.second).remove("cl_key").apply()
-                val sealedPassword = sealLocalSecret(authPw)
+                val sealedPassword = sealLocalSecret(phonePassword)
                 Store.sp(app).edit().putString("cl_pw_enc", sealedPassword.first)
-                    .putString("cl_pw_iv", sealedPassword.second).putString("cl_auth_email", email)
+                    .putString("cl_pw_iv", sealedPassword.second).putString("cl_auth_email", EMAIL)
                     .putString("cl_vault_user", u).putBoolean("cloud_log", true).apply()
-                token = signed.getString("idToken")
-                tokenExp = System.currentTimeMillis() + signed.optLong("expiresIn", 3600) * 1000L
+                token = phoneSigned.getString("idToken")
+                tokenExp = System.currentTimeMillis() + phoneSigned.optLong("expiresIn", 3600) * 1000L
                 enqueue(app, "Call log connected to OneVault")
                 val sent = flush(app)
                 Heartbeat.schedule(app)
                 heartbeat(app)
                 setVaultState(app,if(sent) "synced" else "error")
-                done(sent, if (sent) "Pickup connected with OneVault." else "Vault sign-in succeeded, but Firestore rejected the call-log test. Publish the latest NIR8/firestore.rules to the ONEKEY Firebase project.")
+                done(sent, if (sent) "CallPilot connected using its limited phone service account." else "Vault sign-in succeeded, but Firestore rejected the call-log test. Publish the latest NIR8/firestore.rules to the ONEKEY Firebase project.")
             } catch (e: Exception) { setVaultState(app,"error"); done(false, e.message ?: "Vault connection failed.") }
         }.start()
     }
