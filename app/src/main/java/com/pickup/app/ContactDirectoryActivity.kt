@@ -24,22 +24,22 @@ class ContactDirectoryActivity : Activity() {
     private data class Entry(val id: Long, val name: String, val phone: String)
     private var entries = listOf<Entry>()
     private var visible = listOf<Entry>()
-    private val ink=Color.rgb(22,43,52); private val muted=Color.rgb(105,125,132); private val teal=Color.rgb(0,143,128)
+    private val ink=Color.rgb(28,28,30); private val muted=Color.rgb(142,142,147); private val teal=Color.rgb(0,122,255)
     private fun dp(v:Int)=(v*resources.displayMetrics.density+.5f).toInt()
     private fun surface(color:Int,radius:Int=16,stroke:Int=0)=GradientDrawable().apply{setColor(color);cornerRadius=dp(radius).toFloat();if(stroke!=0)setStroke(dp(1),stroke)}
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
-        window.statusBarColor=Color.rgb(244,248,248);window.navigationBarColor=Color.rgb(244,248,248)
+        window.statusBarColor=Color.rgb(242,242,247);window.navigationBarColor=Color.rgb(242,242,247)
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-        val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(16),dp(18),dp(12));setBackgroundColor(Color.rgb(244,248,248))}
+        val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(16),dp(18),dp(12));setBackgroundColor(Color.rgb(242,242,247))}
         val heading=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
         heading.addView(TextView(this).apply{text="Contacts";textSize=28f;setTextColor(ink);setTypeface(null,Typeface.BOLD)},LinearLayout.LayoutParams(0,-2,1f))
         val add=ImageView(this).apply{setImageResource(android.R.drawable.ic_input_add);imageTintList=android.content.res.ColorStateList.valueOf(Color.WHITE);background=surface(teal,24);setPadding(dp(13),dp(13),dp(13),dp(13));contentDescription="Add contact";isClickable=true;setOnClickListener{startActivity(Intent(Intent.ACTION_INSERT,ContactsContract.Contacts.CONTENT_URI))}}
         heading.addView(add,LinearLayout.LayoutParams(dp(48),dp(48)))
         root.addView(heading)
         root.addView(TextView(this).apply{text="Your people, one tap away";textSize=12f;setTextColor(muted)},LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(14)})
-        search=EditText(this).apply{hint="Search name or number";setSingleLine(true);textSize=15f;setTextColor(ink);setHintTextColor(Color.rgb(160,176,180));background=surface(Color.WHITE,20,Color.rgb(226,235,235));setPadding(dp(16),dp(12),dp(16),dp(12))}
+        search=EditText(this).apply{hint="Search name or number";setSingleLine(true);textSize=15f;setTextColor(ink);setHintTextColor(Color.rgb(142,142,147));background=surface(Color.WHITE,20,Color.rgb(229,229,234));setPadding(dp(16),dp(12),dp(16),dp(12))}
         root.addView(search,LinearLayout.LayoutParams(-1,dp(52)).apply{bottomMargin=dp(8)})
         list=ListView(this).apply{divider=null;dividerHeight=dp(7);setSelector(android.R.color.transparent)}
         root.addView(list,LinearLayout.LayoutParams(-1,0,1f))

@@ -29,9 +29,9 @@ class SmsAppActivity : Activity() {
     private var pendingDialog: android.app.AlertDialog? = null
     private lateinit var root: LinearLayout
     private fun dp(v: Int) = (v * resources.displayMetrics.density + .5f).toInt()
-    private val ink = Color.rgb(22, 43, 52)
-    private val muted = Color.rgb(105, 125, 132)
-    private val teal = Color.rgb(0, 143, 128)
+    private val ink = Color.rgb(28, 28, 30)
+    private val muted = Color.rgb(142, 142, 147)
+    private val teal = Color.rgb(0, 122, 255)
     private fun surface(color: Int, radius: Int = 16, stroke: Int = 0) = GradientDrawable().apply {
         setColor(color); cornerRadius = dp(radius).toFloat(); if (stroke != 0) setStroke(dp(1), stroke)
     }
@@ -60,10 +60,10 @@ class SmsAppActivity : Activity() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(12))
-            setBackgroundColor(Color.rgb(244, 248, 248))
+            setBackgroundColor(Color.rgb(242, 242, 247))
         }
-        window.statusBarColor = Color.rgb(244, 248, 248)
-        window.navigationBarColor = Color.rgb(244, 248, 248)
+        window.statusBarColor = Color.rgb(242, 242, 247)
+        window.navigationBarColor = Color.rgb(242, 242, 247)
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
