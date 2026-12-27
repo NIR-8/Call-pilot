@@ -129,8 +129,8 @@ class AssistantService : Service() {
             val v = try { tts?.voices?.firstOrNull { it.name == vn && it.locale.language == want } } catch (e: Exception) { null }
             if (v != null) tts?.voice = v
         }
-        tts?.setSpeechRate(sp.getInt("rate", 100) / 100f)
-        tts?.setPitch(sp.getInt("pitch", 100) / 100f)
+        tts?.setSpeechRate(1.0f)
+        tts?.setPitch(1.0f)
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(u: String?) {}
             override fun onError(u: String?) { h.post { if (tts === source) stopSelf() } }
