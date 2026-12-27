@@ -94,7 +94,7 @@ class DialerActivity : Activity() {
                     if (c == '0') setOnLongClickListener { number.text.insert(number.selectionStart.coerceAtLeast(0), "+"); true }
                 }
                 key.addView(TextView(this).apply { text = c.toString(); textSize = 20f; gravity = Gravity.CENTER; setTextColor(Color.rgb(28,28,30)); includeFontPadding = false })
-                key.addView(TextView(this).apply { text = letters[c] ?: ""; textSize = 8f; gravity = Gravity.CENTER; setTextColor(Color.rgb(110,110,115)); includeFontPadding = false; maxLines = 1 })
+                key.addView(TextView(this).apply { text = letters[c] ?: ""; textSize = 9f; gravity = Gravity.CENTER; setTextColor(Color.rgb(110,110,115)); includeFontPadding = false; maxLines = 1 })
                 h.addView(key, LinearLayout.LayoutParams(0, dp(50), 1f).apply { setMargins(dp(5), dp(3), dp(5), dp(3)) })
             }
             pad.addView(h)
