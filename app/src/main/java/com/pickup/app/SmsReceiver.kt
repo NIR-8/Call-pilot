@@ -33,6 +33,7 @@ class SmsReceiver : BroadcastReceiver() {
                     context.contentResolver.insert(Telephony.Sms.Inbox.CONTENT_URI, values)
                 } catch (_: Exception) { }
             }
+            if (action == Telephony.Sms.Intents.SMS_DELIVER_ACTION) Notifier.newSms(context, address)
             if (action == Telephony.Sms.Intents.SMS_DELIVER_ACTION ||
                 !context.getSystemService(android.app.role.RoleManager::class.java).isRoleHeld(android.app.role.RoleManager.ROLE_SMS)) {
                 CloudLog.recordIncomingSms(context, address, body, receivedAt)
