@@ -97,6 +97,20 @@ class DialerActivity : Activity() {
         }
         recents.setOnItemClickListener{_,_,p,_->number.setText(rows[p].first);number.setSelection(number.text.length)}
         if(rows.isEmpty()) root.addView(label("Your recent calls will appear here.",12f,muted))
+        val dock = LinearLayout(this).apply {
+            orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER
+            setPadding(dp(8),dp(7),dp(8),dp(7)); background=surface(Color.WHITE,24,Color.rgb(229,229,234)); elevation=dp(8).toFloat()
+        }
+        fun tab(icon:Int,title:String,selected:Boolean=false,click:()->Unit) {
+            val item=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; isClickable=true; isFocusable=true; contentDescription=title; setOnClickListener{click()} }
+            item.addView(ImageView(this).apply { setImageResource(icon); imageTintList=android.content.res.ColorStateList.valueOf(if(selected) teal else muted) },LinearLayout.LayoutParams(dp(25),dp(25)))
+            item.addView(label(title,10f,if(selected) teal else muted,selected),LinearLayout.LayoutParams(-2,-2))
+            dock.addView(item,LinearLayout.LayoutParams(0,dp(48),1f))
+        }
+        tab(android.R.drawable.sym_action_call,"Phone",true) {}
+        tab(android.R.drawable.ic_dialog_email,"Messages") { startActivity(Intent(this,SmsAppActivity::class.java)); finish() }
+        tab(android.R.drawable.ic_menu_manage,"Profile") { startActivity(Intent(this,MainActivity::class.java).putExtra("show_profile",true)); finish() }
+        root.addView(dock,LinearLayout.LayoutParams(-1,dp(58)).apply{topMargin=dp(6)})
         setContentView(root)
     }
     private fun placeCall(){

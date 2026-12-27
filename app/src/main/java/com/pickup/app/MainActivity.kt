@@ -81,6 +81,11 @@ class MainActivity : Activity() {
 
     private fun enterDashboard() {
         if (dashboardBuilt) return
+        if (!intent.getBooleanExtra("show_profile", false)) {
+            startActivity(Intent(this, DialerActivity::class.java))
+            finish()
+            return
+        }
         try {
             build()
             dashboardBuilt = true
@@ -517,133 +522,31 @@ class MainActivity : Activity() {
             host.addView(r, lp(t = 8))
         }
 
-        // ---------- header ----------
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; background = shape(cPrimary, 16)
-            setPadding(dp(18), dp(14), dp(18), dp(12))
+        // ---------- Profile header and account controls ----------
+        val profileHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(14))
+            background = shape(cCard, 20, 1, cLine)
         }
-        header.addView(tv("CallPilot", 24f, Color.WHITE, true))
-        val vaultRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(10),dp(6),dp(10),dp(6));background=shape(Color.parseColor("#176B61"),20) }
-        vaultStatusDot=tv("●",12f,Color.parseColor("#B8E2C7"),true)
-        vaultStatusLabel=tv("Vault not connected",12f,Color.WHITE,true).apply { setPadding(dp(7),0,0,0) }
-        vaultRow.addView(vaultStatusDot);vaultRow.addView(vaultStatusLabel)
-        header.addView(vaultRow,lp(w=ViewGroup.LayoutParams.WRAP_CONTENT,t=8))
-        readyPill = tv("", 12f, Color.WHITE, true).apply { setPadding(dp(10), dp(4), dp(10), dp(4)) }
-        header.addView(readyPill, lp(w = ViewGroup.LayoutParams.WRAP_CONTENT, t = 10))
+        profileHeader.addView(tv("Profile", 25f, cText, true))
+        profileHeader.addView(tv("Your CallPilot account and preferences", 13f, cMuted), lp(t = 3))
+        val vaultRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(8), dp(10), dp(8)); background = shape(Color.parseColor("#176B61"), 18)
+        }
+        vaultStatusDot = tv("●", 12f, Color.parseColor("#B8E2C7"), true)
+        vaultStatusLabel = tv("Vault not connected", 12f, Color.WHITE, true).apply { setPadding(dp(7), 0, 0, 0) }
+        vaultRow.addView(vaultStatusDot); vaultRow.addView(vaultStatusLabel)
+        profileHeader.addView(vaultRow, lp(w = ViewGroup.LayoutParams.WRAP_CONTENT, t = 12))
+        readyPill = tv("", 12f, Color.WHITE, true).apply { setPadding(dp(10), dp(5), dp(10), dp(5)) }
+        profileHeader.addView(readyPill, lp(w = ViewGroup.LayoutParams.WRAP_CONTENT, t = 9))
         val master = sw("CallPilot is ON", "enabled", true, "Turn off to let every call ring normally")
-        ((master as LinearLayout).getChildAt(0) as LinearLayout).let {
-            (it.getChildAt(0) as TextView).setTextColor(Color.WHITE); (it.getChildAt(1) as TextView).setTextColor(Color.parseColor("#B2DFDB"))
-        }
-        header.addView(master, lp(t = 6))
+        profileHeader.addView(master, lp(t = 10))
         shownOffline = Net.offline(this)
-        val offRow = sw("Offline mode", "offline", false, "Pauses website, updates and all internet use") { shownOffline = it; Net.changed(this) }
-        ((offRow as LinearLayout).getChildAt(0) as LinearLayout).let {
-            (it.getChildAt(0) as TextView).setTextColor(Color.WHITE); (it.getChildAt(1) as TextView).setTextColor(Color.parseColor("#B2DFDB"))
-        }
-        header.addView(offRow, lp(t = 0))
-        col.addView(header, lp(t = 8))
-
-        // ---------- primary Phone / Messages / Contacts navigation ----------
-        // Keep the core communication surfaces visible immediately, without opening settings cards.
-        val comms = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(2), 0, dp(2))
-        }
-        fun commsTile(iconRes: Int, label: String, action: () -> Unit) {
-            val tile = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                background = shape(cCard, 22, 1, Color.parseColor("#E8EEEE"))
-                setPadding(dp(8), dp(12), dp(8), dp(11))
-                isClickable = true
-                isFocusable = true
-                contentDescription = label
-                setOnClickListener { action() }
-                elevation = dp(1).toFloat()
-            }
-            val icon = ImageView(this).apply {
-                setImageResource(iconRes)
-                imageTintList = ColorStateList.valueOf(cPrimary)
-                background = shape(cTint, 22)
-                setPadding(dp(13), dp(13), dp(13), dp(13))
-                scaleType = ImageView.ScaleType.CENTER_INSIDE
-            }
-            tile.addView(icon, LinearLayout.LayoutParams(dp(52), dp(52)))
-            tile.addView(tv(label, 12f, cText, true), lp(t = 8))
-            comms.addView(tile, LinearLayout.LayoutParams(0, dp(94), 1f).apply {
-                setMargins(dp(5), dp(2), dp(5), dp(2))
-            })
-        }
-        commsTile(android.R.drawable.sym_action_call, "Phone") {
-            startActivity(Intent(this, DialerActivity::class.java))
-        }
-        commsTile(android.R.drawable.ic_dialog_email, "Messages") {
-            startActivity(Intent(this, SmsAppActivity::class.java))
-        }
-        commsTile(android.R.drawable.ic_menu_myplaces, "Contacts") {
-            startActivity(Intent(this, ContactDirectoryActivity::class.java))
-        }
-        col.addView(comms, lp(t = 10, b = 4))
-
-        // ---------- right now (dashboard) ----------
-        val dash = card("Right now")
-        val dashHead = tv("", 20f, cPrimaryDark, true)
-        val dashSub = tv("", 13f, cMuted)
-        val dashRows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        dash.addView(dashHead, lp(t = 8)); dash.addView(dashSub, lp(t = 2)); dash.addView(dashRows, lp(t = 6))
-        val dGrey = Color.parseColor("#B0BEC5")
-        val dAmber = Color.parseColor("#E65100")
-        fun clock(ms: Long): String {
-            val t = java.util.Calendar.getInstance().apply { timeInMillis = ms }
-            val n = java.util.Calendar.getInstance()
-            val hhmm = fmt(t.get(java.util.Calendar.HOUR_OF_DAY) * 60 + t.get(java.util.Calendar.MINUTE))
-            fun same() = t.get(java.util.Calendar.YEAR) == n.get(java.util.Calendar.YEAR) && t.get(java.util.Calendar.DAY_OF_YEAR) == n.get(java.util.Calendar.DAY_OF_YEAR)
-            if (same()) return hhmm
-            n.add(java.util.Calendar.DAY_OF_YEAR, 1)
-            return if (same()) "tomorrow $hhmm" else java.text.SimpleDateFormat("EEE", Locale.getDefault()).format(java.util.Date(ms)) + " $hhmm"
-        }
-        fun timeLeft(ms: Long): String {
-            val m = ((ms - System.currentTimeMillis() + 59_999) / 60_000).toInt().coerceAtLeast(1)
-            return if (m >= 60) "${m / 60}h ${m % 60}m left" else "$m min left"
-        }
-        fun dRow(state: Int, label: String, value: String) {   // state: 1 = on, 0 = off, 2 = needs attention
-            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            r.addView(View(this).apply {
-                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(when (state) { 1 -> cOk; 2 -> dAmber; else -> dGrey }) }
-            }, LinearLayout.LayoutParams(dp(10), dp(10)).apply { setMargins(0, dp(6), dp(10), 0) })
-            val tx = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            tx.addView(tv(label, 12f, cMuted)); tx.addView(tv(value, 14f, cText, state == 1))
-            r.addView(tx, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            dashRows.addView(r, lp(t = 8))
-        }
-        dashRefresh = {
-            val now = System.currentTimeMillis()
-            val pOn = Store.flag(this, "enabled", true)
-            val curSch = Store.activeSchedule(this)
-            val nxt = Store.nextSchedule(this)
-            val netOff = Net.offline(this)
-            val schEnd = if (curSch != null) Store.scheduleEnd(this, curSch) else 0L
-            when {
-                !pOn -> { dashHead.text = "CallPilot is OFF"; dashHead.setTextColor(cBad); dashSub.text = "Every call rings normally" }
-                curSch != null -> { dashHead.text = Store.scheduleName(this, curSch) + " is ON"; dashHead.setTextColor(cPrimaryDark); dashSub.text = "Auto-handling calls until ${clock(schEnd)}  (${timeLeft(schEnd)})" }
-                else -> { dashHead.text = "Listening for calls"; dashHead.setTextColor(cPrimaryDark); dashSub.text = "Asking you by voice on every call" }
-            }
-            dashRows.removeAllViews()
-            if (curSch != null) dRow(1, "Schedule", "${Store.scheduleName(this, curSch)} until ${clock(schEnd)}  (${timeLeft(schEnd)})")
-            else if (nxt != null) dRow(0, "Schedule", "None active now. Next: ${Store.scheduleName(this, nxt.first)}, ${clock(nxt.second)}")
-            else dRow(0, "Schedule", "None switched on")
-            dRow(if (netOff) 2 else 1, "Internet", if (netOff) "Offline mode ON: website, AI and cloud voices paused" else "Online")
-            val midnight = java.util.Calendar.getInstance().apply {
-                set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
-            }.timeInMillis
-            val hl = Store.handled(this)
-            val todayN = hl.count { it.first >= midnight }
-            val lastH = hl.firstOrNull()
-            dRow(if (todayN > 0) 1 else 0, "Handled today",
-                if (todayN == 0 || lastH == null) "No calls handled yet"
-                else "$todayN call${if (todayN == 1) "" else "s"}\nLast: ${Notifier.name(this, lastH.second)} - ${lastH.third} (${clock(lastH.first)})")
-        }
+        profileHeader.addView(sw("Offline mode", "offline", false, "Pauses website, updates and all internet use") {
+            shownOffline = it; Net.changed(this)
+        }, lp(t = 2))
+        col.addView(profileHeader, lp(t = 8))
 
         // ---------- setup (hidden once everything is ready) ----------
         val setup = card("Setup")
@@ -969,7 +872,7 @@ class MainActivity : Activity() {
             v.setPadding(0, ins.systemWindowInsetTop, 0, ins.systemWindowInsetBottom)
             ins
         }
-        // iPhone-inspired persistent icon dock: keep the four everyday destinations one tap away.
+        // Three-destination navigation: Phone, Messages, Profile.
         val dock = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -979,32 +882,26 @@ class MainActivity : Activity() {
         }
         fun dockItem(iconRes: Int, title: String, selected: Boolean = false, action: () -> Unit) {
             val item = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                isClickable = true
-                isFocusable = true
-                contentDescription = title
-                setOnClickListener { action() }
-                setPadding(dp(5), dp(3), dp(5), dp(3))
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                isClickable = true; isFocusable = true; contentDescription = title
+                setOnClickListener { action() }; setPadding(dp(5), dp(3), dp(5), dp(3))
             }
             val icon = ImageView(this).apply {
                 setImageResource(iconRes)
                 imageTintList = ColorStateList.valueOf(if (selected) cPrimary else cMuted)
             }
             item.addView(icon, LinearLayout.LayoutParams(dp(25), dp(25)))
-            item.addView(tv(title, 9f, if (selected) cPrimary else cMuted, selected), lp(t = 2))
+            item.addView(tv(title, 10f, if (selected) cPrimary else cMuted, selected), lp(t = 2))
             dock.addView(item, LinearLayout.LayoutParams(0, dp(48), 1f))
         }
         val shell = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(cBg)
+            orientation = LinearLayout.VERTICAL; setBackgroundColor(cBg)
             setPadding(dp(10), 0, dp(10), dp(5))
         }
         shell.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        dockItem(android.R.drawable.ic_menu_view, "Home", true) { scroll.smoothScrollTo(0, 0) }
-        dockItem(android.R.drawable.sym_action_call, "Phone") { startActivity(Intent(this, DialerActivity::class.java)) }
-        dockItem(android.R.drawable.ic_menu_myplaces, "Contacts") { startActivity(Intent(this, ContactDirectoryActivity::class.java)) }
-        dockItem(android.R.drawable.ic_dialog_email, "Messages") { startActivity(Intent(this, SmsAppActivity::class.java)) }
+        dockItem(android.R.drawable.sym_action_call, "Phone") { startActivity(Intent(this, DialerActivity::class.java)); finish() }
+        dockItem(android.R.drawable.ic_dialog_email, "Messages") { startActivity(Intent(this, SmsAppActivity::class.java)); finish() }
+        dockItem(android.R.drawable.ic_menu_manage, "Profile", true) { scroll.smoothScrollTo(0, 0) }
         shell.addView(dock, LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(5) })
         setContentView(shell)
         // Prevent labels and controls from colliding on narrow screens or with large
