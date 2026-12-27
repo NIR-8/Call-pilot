@@ -19,9 +19,9 @@ import android.widget.*
 class DialerActivity : Activity() {
     private lateinit var number: EditText
     private fun dp(v:Int)=(v*resources.displayMetrics.density+.5f).toInt()
-    private val ink = Color.rgb(22, 43, 52)
-    private val muted = Color.rgb(105, 125, 132)
-    private val teal = Color.rgb(0, 143, 128)
+    private val ink = Color.rgb(28, 28, 30)
+    private val muted = Color.rgb(142, 142, 147)
+    private val teal = Color.rgb(0, 122, 255)
     private fun surface(color:Int, radius:Int=18, stroke:Int=0): GradientDrawable =
         GradientDrawable().apply { setColor(color); cornerRadius=dp(radius).toFloat(); if(stroke!=0) setStroke(dp(1),stroke) }
     private fun label(text:String,size:Float,color:Int,bold:Boolean=false)=TextView(this).apply {
@@ -29,27 +29,27 @@ class DialerActivity : Activity() {
     }
     private fun action(text:String, primary:Boolean=false, onClick:()->Unit)=TextView(this).apply {
         this.text=text; textSize=15f; gravity=Gravity.CENTER; setTypeface(typeface,Typeface.BOLD)
-        setTextColor(if(primary) Color.WHITE else teal); background=surface(if(primary) teal else Color.WHITE,24,if(primary) 0 else Color.rgb(220,232,232))
+        setTextColor(if(primary) Color.WHITE else teal); background=surface(if(primary) teal else Color.WHITE,24,if(primary) 0 else Color.rgb(229,229,234))
         isClickable=true; isFocusable=true; setPadding(dp(18),dp(13),dp(18),dp(13)); setOnClickListener{onClick()}
     }
     private fun iconAction(iconRes:Int, description:String, onClick:()->Unit)=ImageView(this).apply {
         setImageResource(iconRes); imageTintList=android.content.res.ColorStateList.valueOf(teal)
-        contentDescription=description; background=surface(Color.WHITE,24,Color.rgb(220,232,232))
+        contentDescription=description; background=surface(Color.WHITE,24,Color.rgb(229,229,234))
         setPadding(dp(13),dp(13),dp(13),dp(13)); isClickable=true; isFocusable=true; setOnClickListener{onClick()}
     }
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
-        window.statusBarColor=Color.rgb(244,248,248); window.navigationBarColor=Color.rgb(244,248,248)
+        window.statusBarColor=Color.rgb(242,242,247); window.navigationBarColor=Color.rgb(242,242,247)
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         number=EditText(this).apply {
             hint="Enter a name or number"; inputType=android.text.InputType.TYPE_CLASS_PHONE
             setSingleLine(true); textSize=27f; gravity=Gravity.CENTER
-            setTextColor(ink); setHintTextColor(Color.rgb(164,180,183)); background=surface(Color.WHITE,20,Color.rgb(226,235,235))
+            setTextColor(ink); setHintTextColor(Color.rgb(142,142,147)); background=surface(Color.WHITE,20,Color.rgb(229,229,234))
             setPadding(dp(14),dp(10),dp(14),dp(10)); showSoftInputOnFocus=true
         }
         intent.data?.schemeSpecificPart?.let{number.setText(it)}
-        val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(16),dp(18),dp(12));setBackgroundColor(Color.rgb(244,248,248))}
+        val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(16),dp(18),dp(12));setBackgroundColor(Color.rgb(242,242,247))}
         val header=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
         header.addView(LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}.also{
             it.addView(label("Phone",27f,ink,true)); it.addView(label("Calls, recents and dialpad",12f,muted))
