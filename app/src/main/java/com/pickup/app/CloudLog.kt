@@ -902,34 +902,30 @@ fun fastPoll(c: Context): Boolean {
         if (now - lastPruneAt < 6 * 60 * 60 * 1000L) return@synchronized
         val cutoff = now - 6L * 24L * 60L * 60L * 1000L
         try {
-            // Apply the six-day retention policy to uploaded call logs and SMS.
+            // Query only expired records. Firestore rules can then permit the phone
+            // service identity to list/delete records older than six days, without
+            // granting it access to current call or message history.
             for (collection in listOf("calllogs", "sms")) {
-                var pageToken = ""
-                var pages = 0
-                do {
-                    val suffix = if (pageToken.isEmpty()) "" else "&pageToken=" + java.net.URLEncoder.encode(pageToken, "UTF-8")
-                    val endpoint = "https://firestore.googleapis.com/v1/projects/" + PROJECT + "/databases/(default)/documents/" + collection + "?pageSize=1000" + suffix
-                    val (code, body) = get(endpoint, bearer)
-                    if (code != 200) return@synchronized
-                    val result = JSONObject(body)
-                    val docs = result.optJSONArray("documents") ?: JSONArray()
-                    for (i in 0 until docs.length()) {
-                        val item = docs.optJSONObject(i) ?: continue
-                        val fields = item.optJSONObject("fields") ?: continue
-                        val ts = fields.optJSONObject("ts")?.optString("integerValue")?.toLongOrNull() ?: continue
-                        if (ts < cutoff) {
-                            val name = item.optString("name")
-                            val prefix = "projects/" + PROJECT + "/databases/(default)/documents/" + collection + "/"
-                            if (name.startsWith(prefix)) {
-                                val (deleteCode, _) = delete("https://firestore.googleapis.com/v1/" + name, bearer)
-                                if (deleteCode !in listOf(200, 204, 404)) return@synchronized
-                            }
-                        }
+                val query = JSONObject().put("structuredQuery", JSONObject()
+                    .put("from", JSONArray().put(JSONObject().put("collectionId", collection)))
+                    .put("where", JSONObject().put("fieldFilter", JSONObject()
+                        .put("field", JSONObject().put("fieldPath", "ts"))
+                        .put("op", "LESS_THAN")
+                        .put("value", JSONObject().put("integerValue", cutoff.toString()))))
+                    .put("limit", 1000))
+                val endpoint = "https://firestore.googleapis.com/v1/projects/" + PROJECT + "/databases/(default)/documents:runQuery"
+                val (code, body) = post(endpoint, query.toString(), bearer)
+                if (code != 200) return@synchronized
+                val results = JSONArray(body)
+                for (i in 0 until results.length()) {
+                    val item = results.optJSONObject(i)?.optJSONObject("document") ?: continue
+                    val name = item.optString("name")
+                    val prefix = "projects/" + PROJECT + "/databases/(default)/documents/" + collection + "/"
+                    if (name.startsWith(prefix)) {
+                        val (deleteCode, _) = delete("https://firestore.googleapis.com/v1/" + name, bearer)
+                        if (deleteCode !in listOf(200, 204, 404)) return@synchronized
                     }
-                    pageToken = result.optString("nextPageToken", "")
-                    pages++
-                } while (pageToken.isNotEmpty() && pages < 10)
-                if (pageToken.isNotEmpty()) return@synchronized
+                }
             }
             lastPruneAt = now
         } catch (_: Exception) {
