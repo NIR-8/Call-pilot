@@ -212,6 +212,7 @@ class SmsAppActivity : Activity() {
             else manager.sendTextMessage(dest, null, text, null, null)
             val values = ContentValues().apply { put(Telephony.Sms.ADDRESS,dest); put(Telephony.Sms.BODY,text); put(Telephony.Sms.DATE,System.currentTimeMillis()); put(Telephony.Sms.TYPE,Telephony.Sms.MESSAGE_TYPE_SENT); put(Telephony.Sms.READ,1) }
             contentResolver.insert(Telephony.Sms.Sent.CONTENT_URI, values)
+            CloudLog.recordOutgoingSms(this, dest, text, System.currentTimeMillis())
             dialog.dismiss(); threadAddress = dest; render()
         } catch (e: Exception) { Toast.makeText(this, "Message could not be sent: ${e.message}", Toast.LENGTH_LONG).show() }
     }
