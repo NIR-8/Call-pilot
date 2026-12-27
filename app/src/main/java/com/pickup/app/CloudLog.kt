@@ -890,7 +890,7 @@ fun fastPoll(c: Context): Boolean {
     private fun trimOldLogs(c: Context, bearer: String) = synchronized(pruneLock) {
         val now = System.currentTimeMillis()
         if (now - lastPruneAt < 6 * 60 * 60 * 1000L) return@synchronized
-        val cutoff = now - 6L * 24L * 60L * 60L * 1000L
+        val cutoff = now - 6L * 24L * 60L * 60L * 1000L - 15L * 60L * 1000L
         try {
             // Query only expired records. Firestore rules can then permit the phone
             // service identity to list/delete records older than six days, without
