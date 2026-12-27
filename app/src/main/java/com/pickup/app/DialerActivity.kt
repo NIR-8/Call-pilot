@@ -83,14 +83,19 @@ class DialerActivity : Activity() {
         pad.addView(top)
         val letters = mapOf('2' to "ABC", '3' to "DEF", '4' to "GHI", '5' to "JKL", '6' to "MNO", '7' to "PQRS", '8' to "TUV", '9' to "WXYZ", '0' to "+")
         "123456789*0#".chunked(3).forEach { line ->
-            val h = LinearLayout(this)
+            val h = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             line.forEach { c ->
-                val key = label(if (letters[c] != null) "$c\n${letters[c]}" else "$c", 20f, Color.BLACK).apply {
-                    gravity = Gravity.CENTER; isClickable = true
+                val key = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                    isClickable = true; isFocusable = true
+                    background = GradientDrawable().apply { setColor(Color.rgb(246,247,250)); cornerRadius = dp(14).toFloat() }
+                    setPadding(dp(3), dp(2), dp(3), dp(2))
                     setOnClickListener { press(this, c) }
                     if (c == '0') setOnLongClickListener { number.text.insert(number.selectionStart.coerceAtLeast(0), "+"); true }
                 }
-                h.addView(key, LinearLayout.LayoutParams(0, dp(58), 1f))
+                key.addView(TextView(this).apply { text = c.toString(); textSize = 20f; gravity = Gravity.CENTER; setTextColor(Color.rgb(28,28,30)); includeFontPadding = false })
+                key.addView(TextView(this).apply { text = letters[c] ?: ""; textSize = 9f; gravity = Gravity.CENTER; setTextColor(Color.rgb(110,110,115)); includeFontPadding = false; maxLines = 1 })
+                h.addView(key, LinearLayout.LayoutParams(0, dp(50), 1f).apply { setMargins(dp(5), dp(3), dp(5), dp(3)) })
             }
             pad.addView(h)
         }
@@ -122,6 +127,7 @@ class DialerActivity : Activity() {
             dock.addView(item, LinearLayout.LayoutParams(0, dp(48), 1f))
         }
         tab(android.R.drawable.sym_action_call, "Phone", true) { showPad(true) }
+        tab(android.R.drawable.ic_menu_myplaces, "Contacts") { startActivity(Intent(this, ContactDirectoryActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NO_ANIMATION)) }
         tab(android.R.drawable.ic_dialog_email, "Messages") {
             startActivity(Intent(this, SmsAppActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NO_ANIMATION))
         }

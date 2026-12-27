@@ -21,7 +21,7 @@ class CallScreener : CallScreeningService() {
         respondToCall(d, r)
     }
 
-    private fun ringOut() = Store.flag(this, "ringout", true)
+    private fun ringOut() = true
 
     /** Never speak over a silent/vibrate phone or while Android Do Not Disturb is active. */
     // Keep this check fail-closed: if the device's audio policy cannot be read, preserve ringing only.

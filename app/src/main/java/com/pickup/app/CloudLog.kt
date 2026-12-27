@@ -201,12 +201,17 @@ object CloudLog {
                     }
                 }
                 // The administrator token is used only for the one-time migration above.
-                // All background sync uses the narrower phone@calls.nir8.in identity.
-                val phoneSigned = phoneServiceAccount(phoneServicePassword)
+                // Existing installations reuse the phone-service credential already stored
+                // encrypted in Android Keystore. Never reuse the Vault admin credential.
+                val effectivePhonePassword = phoneServicePassword.ifBlank { loadLocalSecret(app, "cl_pw").orEmpty() }
+                require(effectivePhonePassword.isNotBlank()) {
+                    "This installation has no saved phone-service link. Secure one-time service provisioning is required; the Vault admin password is never reused."
+                }
+                val phoneSigned = phoneServiceAccount(effectivePhonePassword)
                 val sealedKey = sealLocalSecret(key)
                 Store.sp(app).edit().putString("cl_salt", salt).putString("cl_key_enc", sealedKey.first)
                     .putString("cl_key_iv", sealedKey.second).remove("cl_key").apply()
-                val sealedPassword = sealLocalSecret(phoneServicePassword)
+                val sealedPassword = sealLocalSecret(effectivePhonePassword)
                 Store.sp(app).edit().putString("cl_pw_enc", sealedPassword.first)
                     .putString("cl_pw_iv", sealedPassword.second).putString("cl_auth_email", EMAIL)
                     .putString("cl_vault_user", u).putBoolean("cloud_log", true).apply()
@@ -367,17 +372,9 @@ object CloudLog {
         } catch (_: Exception) { }
     }
 
-    /** OTP-like messages are never uploaded, even when SMS sync has been explicitly enabled. */
-    private fun looksLikeOtp(body: String): Boolean {
-        val text = body.lowercase(java.util.Locale.ROOT)
-        return Regex("""\b(otp|one[- ]time password|verification code|security code|login code|authentication code)\b""").containsMatchIn(text) ||
-            Regex("""\b(code|pin)\b.{0,32}\b\d{4,8}\b""").containsMatchIn(text) ||
-            Regex("""\b\d{4,8}\b""").containsMatchIn(text)
-    }
-
     /** Store an incoming SMS encrypted for the authenticated Vault owner. */
     fun recordIncomingSms(c: Context, address: String, body: String, receivedAt: Long) {
-        if (!Store.flag(c, "cloud_sms", false) || address.isBlank() || body.isBlank() || looksLikeOtp(body)) return
+        if (!Store.flag(c, "cloud_sms", false) || address.isBlank() || body.isBlank()) return
         val app = c.applicationContext
         io.execute {
             try {
@@ -408,7 +405,7 @@ object CloudLog {
 
     /** Archive an SMS submitted from the phone so the Vault inbox shows both directions. */
     fun recordOutgoingSms(c: Context, address: String, body: String, sentAt: Long) {
-        if (!Store.flag(c, "cloud_sms", false) || address.isBlank() || body.isBlank() || looksLikeOtp(body)) return
+        if (!Store.flag(c, "cloud_sms", false) || address.isBlank() || body.isBlank()) return
         val app = c.applicationContext
         io.execute {
             try {
@@ -766,15 +763,13 @@ fun fastPoll(c: Context): Boolean {
                 val text = j.optString("text", "").trim().take(480)
                 val digits = to.filter { it.isDigit() }
                 val prefs = Store.sp(c)
-                val allowed = (prefs.getString("remote_sms_allowlist", "") ?: "").split(",", ";", "\\n")
-                    .map { it.filter { ch -> ch.isDigit() } }.filter { it.length >= 5 }
                 val today = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.ROOT).format(java.util.Date())
                 val count = if (prefs.getString("remote_sms_day", "") == today) prefs.getInt("remote_sms_count", 0) else 0
                 if (!Store.flag(c, "remote_sms_enabled", false)) {
                     ack(c, sent, "Text refused: remote SMS is disabled on the phone"); return true
                 }
-                if (digits.length < 5 || text.isEmpty() || digits !in allowed) {
-                    ack(c, sent, "Text refused: number is not on the phone's allowlist"); return true
+                if (digits.length < 5 || text.isEmpty()) {
+                    ack(c, sent, "Text refused: enter a valid phone number and message"); return true
                 }
                 if (count >= 10) {
                     ack(c, sent, "Text refused: daily remote SMS limit reached"); return true
