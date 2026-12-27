@@ -544,6 +544,43 @@ class MainActivity : Activity() {
         }
         header.addView(offRow, lp(t = 0))
         col.addView(header, lp(t = 8))
+
+        // ---------- primary Phone / Messages / Contacts navigation ----------
+        // Keep the core communication surfaces visible immediately, without opening settings cards.
+        val comms = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(2), 0, dp(2))
+        }
+        fun commsTile(symbol: String, label: String, subtitle: String, action: () -> Unit) {
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                background = shape(cCard, 16, 1, cLine)
+                setPadding(dp(5), dp(13), dp(5), dp(12))
+                isClickable = true
+                isFocusable = true
+                contentDescription = "$label. $subtitle"
+                setOnClickListener { action() }
+            }
+            tile.addView(tv(symbol, 25f, cPrimary, true))
+            tile.addView(tv(label, 13f, cText, true), lp(t = 4))
+            tile.addView(tv(subtitle, 10f, cMuted), lp(t = 2))
+            comms.addView(tile, LinearLayout.LayoutParams(0, dp(92), 1f).apply {
+                setMargins(dp(3), 0, dp(3), 0)
+            })
+        }
+        commsTile("⌕", "Dialpad", "Call anyone") {
+            startActivity(Intent(this, DialerActivity::class.java))
+        }
+        commsTile("✉", "Messages", "Inbox & reply") {
+            startActivity(Intent(this, SmsAppActivity::class.java))
+        }
+        commsTile("♙", "Contacts", "People & numbers") {
+            startActivity(Intent(this, ContactDirectoryActivity::class.java))
+        }
+        col.addView(comms, lp(t = 10, b = 4))
+
         // ---------- right now (dashboard) ----------
         val dash = card("Right now")
         val dashHead = tv("", 20f, cPrimaryDark, true)

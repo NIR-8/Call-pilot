@@ -4,92 +4,95 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.provider.ContactsContract
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
 import android.widget.*
 
-/** Searchable contacts directory. Editing and creation are delegated to Android's secure contacts editor. */
+/** Searchable contacts directory with fast call and message actions. */
 class ContactDirectoryActivity : Activity() {
     private lateinit var search: EditText
     private lateinit var list: ListView
     private data class Entry(val id: Long, val name: String, val phone: String)
     private var entries = listOf<Entry>()
-    private fun dp(v: Int) = (v * resources.displayMetrics.density + .5f).toInt()
-
-    override fun onCreate(state: Bundle?) {
+    private var visible = listOf<Entry>()
+    private val ink=Color.rgb(22,43,52); private val muted=Color.rgb(105,125,132); private val teal=Color.rgb(0,143,128)
+    private fun dp(v:Int)=(v*resources.displayMetrics.density+.5f).toInt()
+    private fun surface(color:Int,radius:Int=16,stroke:Int=0)=GradientDrawable().apply{setColor(color);cornerRadius=dp(radius).toFloat();if(stroke!=0)setStroke(dp(1),stroke)}
+    override fun onCreate(state:Bundle?){
         super.onCreate(state)
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(12)) }
-        root.addView(TextView(this).apply { text = "Contacts"; textSize = 24f; setTypeface(null, 1) })
-        search = EditText(this).apply { hint = "Search name or number"; setSingleLine(true) }
-        root.addView(search)
-        root.addView(Button(this).apply {
-            text = "＋ Add contact"; isAllCaps = false
-            setOnClickListener { startActivity(Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI)) }
-        })
-        list = ListView(this)
-        root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
-        list.setOnItemClickListener { _, _, position, _ ->
-            val e = entries[position]
-            if (e.id >= 0) startActivity(Intent(Intent.ACTION_EDIT, Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_URI, e.id.toString())))
-            else if (e.phone.isNotBlank()) startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", e.phone, null)))
-        }
-        list.setOnItemLongClickListener { _, _, position, _ ->
-            val e = entries.filter { it.name.lowercase().contains(search.text.toString().trim().lowercase()) || it.phone.contains(search.text.toString().trim()) }[position]
-            if (e.id >= 0) android.app.AlertDialog.Builder(this).setTitle("Delete contact?")
-                .setMessage("Delete ${e.name} using Android Contacts?")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Delete") { _, _ ->
-                    try { startActivity(Intent(Intent.ACTION_DELETE, Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_URI, e.id.toString()))) }
-                    catch (_: Exception) { Toast.makeText(this, "Could not open contact deletion.", Toast.LENGTH_SHORT).show() }
-                }.show()
-            true
-        }
-        search.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { render(s?.toString().orEmpty()) }
-            override fun afterTextChanged(s: Editable?) {}
+        window.statusBarColor=Color.rgb(244,248,248);window.navigationBarColor=Color.rgb(244,248,248)
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(16),dp(18),dp(12));setBackgroundColor(Color.rgb(244,248,248))}
+        root.addView(TextView(this).apply{text="Contacts";textSize=27f;setTextColor(ink);setTypeface(null,Typeface.BOLD)})
+        root.addView(TextView(this).apply{text="Your people, one tap away";textSize=12f;setTextColor(muted)},LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(14)})
+        search=EditText(this).apply{hint="Search name or number";setSingleLine(true);textSize=15f;setTextColor(ink);setHintTextColor(Color.rgb(160,176,180));background=surface(Color.WHITE,16,Color.rgb(226,235,235));setPadding(dp(14),dp(12),dp(14),dp(12))}
+        root.addView(search,LinearLayout.LayoutParams(-1,dp(52)))
+        root.addView(Button(this).apply{text="＋   Add contact";isAllCaps=false;setTextColor(Color.WHITE);background=surface(teal,18);setOnClickListener{startActivity(Intent(Intent.ACTION_INSERT,ContactsContract.Contacts.CONTENT_URI))}},LinearLayout.LayoutParams(-1,dp(48)).apply{topMargin=dp(9);bottomMargin=dp(10)})
+        list=ListView(this).apply{divider=null;dividerHeight=dp(7);setSelector(android.R.color.transparent)}
+        root.addView(list,LinearLayout.LayoutParams(-1,0,1f))
+        list.setOnItemClickListener{_,_,position,_->showActions(visible[position])}
+        search.addTextChangedListener(object:TextWatcher{
+            override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
+            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){render(s?.toString().orEmpty())}
+            override fun afterTextChanged(s:Editable?){}
         })
         setContentView(root)
-        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) load()
-        else requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 61)
+        if(checkSelfPermission(Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED)load()
+        else requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS),61)
     }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 61 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) load()
-        else if (requestCode == 61) Toast.makeText(this, "Allow Contacts access to show your directory.", Toast.LENGTH_LONG).show()
-    }
-
-    private fun load() {
-        val found = mutableListOf<Entry>()
-        val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
-        try {
-            contentResolver.query(uri, arrayOf(
-                ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
-                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-                ContactsContract.CommonDataKinds.Phone.NUMBER
-            ), null, null, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " COLLATE NOCASE ASC")?.use { c ->
-                while (c.moveToNext()) found.add(Entry(c.getLong(0), c.getString(1).orEmpty(), c.getString(2).orEmpty()))
+    private fun showActions(e:Entry){
+        val actions= arrayOf("Call","Send message","Edit contact")
+        android.app.AlertDialog.Builder(this).setTitle(e.name).setItems(actions){_,which->
+            when(which){
+                0->if(e.phone.isNotBlank())startActivity(Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",e.phone,null)))
+                1->if(e.phone.isNotBlank())startActivity(Intent(this,SmsAppActivity::class.java).putExtra("address",e.phone))
+                2->if(e.id>=0)startActivity(Intent(Intent.ACTION_EDIT,Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_URI,e.id.toString())))
             }
-        } catch (_: SecurityException) {}
-        entries = found.distinctBy { it.id to it.phone }
-        render(search.text.toString())
+        }.setNegativeButton("Cancel",null).show()
     }
-
-    private fun render(query: String) {
-        val q = query.trim().lowercase()
-        val filtered = entries.filter { it.name.lowercase().contains(q) || it.phone.contains(q) }
-        list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1,
-            filtered.map { "${it.name}\n${it.phone}" })
-        // Keep the displayed row and click target aligned after filtering.
-        list.setOnItemClickListener { _, _, position, _ ->
-            val e = filtered[position]
-            if (e.id >= 0) startActivity(Intent(Intent.ACTION_EDIT, Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_URI, e.id.toString())))
-            else if (e.phone.isNotBlank()) startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", e.phone, null)))
+    override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray){
+        super.onRequestPermissionsResult(requestCode,permissions,grantResults)
+        if(requestCode==61&&grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED)load()
+        else if(requestCode==61)Toast.makeText(this,"Allow Contacts access to show your directory.",Toast.LENGTH_LONG).show()
+    }
+    private fun load(){
+        val found=mutableListOf<Entry>()
+        try{contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,arrayOf(
+            ContactsContract.CommonDataKinds.Phone.CONTACT_ID,ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,ContactsContract.CommonDataKinds.Phone.NUMBER
+        ),null,null,ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME+" COLLATE NOCASE ASC")?.use{c->
+            while(c.moveToNext())found.add(Entry(c.getLong(0),c.getString(1).orEmpty(),c.getString(2).orEmpty()))
+        }}catch(_:SecurityException){}
+        entries=found.distinctBy{it.id to it.phone};render(search.text.toString())
+    }
+    private fun render(query:String){
+        val q=query.trim().lowercase()
+        visible=entries.filter{it.name.lowercase().contains(q)||it.phone.contains(q)}
+        list.adapter=object:BaseAdapter(){
+            override fun getCount()=visible.size
+            override fun getItem(position:Int)=visible[position]
+            override fun getItemId(position:Int)=visible[position].id
+            override fun getView(position:Int,convertView:View?,parent:ViewGroup):View{
+                val e=visible[position]
+                val row=LinearLayout(this@ContactDirectoryActivity).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(12),dp(10),dp(12),dp(10));background=surface(Color.WHITE,16)}
+                val avatar=TextView(this@ContactDirectoryActivity).apply{text=e.name.trim().firstOrNull()?.uppercase()?: "#";gravity=Gravity.CENTER;textSize=17f;setTextColor(teal);setTypeface(null,Typeface.BOLD);background=surface(Color.rgb(224,244,240),30)}
+                row.addView(avatar,LinearLayout.LayoutParams(dp(42),dp(42)))
+                val info=LinearLayout(this@ContactDirectoryActivity).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(11),0,0,0)}
+                info.addView(TextView(this@ContactDirectoryActivity).apply{text=e.name;textSize=14f;setTextColor(ink);setTypeface(null,Typeface.BOLD)})
+                info.addView(TextView(this@ContactDirectoryActivity).apply{text=e.phone;textSize=12f;setTextColor(muted)})
+                row.addView(info,LinearLayout.LayoutParams(0,-2,1f))
+                row.addView(TextView(this@ContactDirectoryActivity).apply{text="›";textSize=25f;setTextColor(teal)})
+                return row
+            }
         }
     }
 }

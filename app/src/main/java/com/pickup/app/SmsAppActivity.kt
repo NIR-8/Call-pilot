@@ -5,6 +5,10 @@ import android.app.AlertDialog
 import android.content.ContentValues
 import android.content.Intent
 import android.os.Bundle
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.View
 import android.provider.Telephony
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
@@ -24,8 +28,16 @@ class SmsAppActivity : Activity() {
     private var pendingDialog: android.app.AlertDialog? = null
     private lateinit var root: LinearLayout
     private fun dp(v: Int) = (v * resources.displayMetrics.density + .5f).toInt()
-    private fun button(label: String, action: () -> Unit) = Button(this).apply {
-        text = label; isAllCaps = false; setOnClickListener { action() }
+    private val ink = Color.rgb(22, 43, 52)
+    private val muted = Color.rgb(105, 125, 132)
+    private val teal = Color.rgb(0, 143, 128)
+    private fun surface(color: Int, radius: Int = 16, stroke: Int = 0) = GradientDrawable().apply {
+        setColor(color); cornerRadius = dp(radius).toFloat(); if (stroke != 0) setStroke(dp(1), stroke)
+    }
+    private fun button(label: String, action: () -> Unit) = TextView(this).apply {
+        text = label; textSize = 14f; gravity = Gravity.CENTER; setTypeface(typeface, Typeface.BOLD)
+        setTextColor(Color.WHITE); background = surface(teal, 18); isClickable = true; isFocusable = true
+        setPadding(dp(16), dp(13), dp(16), dp(13)); setOnClickListener { action() }
     }
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -34,30 +46,101 @@ class SmsAppActivity : Activity() {
         render()
     }
     private fun render() {
-        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(12)) }
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(12))
+            setBackgroundColor(Color.rgb(244, 248, 248))
+        }
+        window.statusBarColor = Color.rgb(244, 248, 248)
+        window.navigationBarColor = Color.rgb(244, 248, 248)
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         header.addView(TextView(this).apply {
             text = if (threadAddress == null) "Messages" else threadAddress
-            textSize = 22f; setTypeface(null, 1)
+            textSize = 26f; setTextColor(ink); setTypeface(null, Typeface.BOLD)
         }, LinearLayout.LayoutParams(0, -2, 1f))
         if (threadAddress != null) header.addView(button("Back") { threadAddress = null; render() })
-        root.addView(header)
+        root.addView(header, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
         if (threadAddress == null) {
-            root.addView(button("＋ New message") { compose() })
-            val list = ListView(this)
+            root.addView(button("＋   New message") { compose() }, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(10) })
+            val list = ListView(this).apply { divider = null; dividerHeight = dp(8); setSelector(android.R.color.transparent) }
             root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
             val rows = loadThreads()
-            list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1,
-                rows.map { it.first + "\n" + it.second })
+            list.adapter = object : android.widget.BaseAdapter() {
+                override fun getCount() = rows.size
+                override fun getItem(position: Int) = rows[position]
+                override fun getItemId(position: Int) = position.toLong()
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                    val row = LinearLayout(this@SmsAppActivity).apply {
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(13), dp(12), dp(13), dp(12))
+                        background = surface(Color.WHITE, 16)
+                    }
+                    val avatar = TextView(this@SmsAppActivity).apply {
+                        text = rows[position].first.firstOrNull()?.uppercase() ?: "?"
+                        gravity = Gravity.CENTER
+                        textSize = 17f
+                        setTextColor(teal)
+                        setTypeface(typeface, Typeface.BOLD)
+                        background = surface(Color.rgb(224, 244, 240), 24)
+                    }
+                    row.addView(avatar, LinearLayout.LayoutParams(dp(44), dp(44)))
+                    val info = LinearLayout(this@SmsAppActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(12), 0, 0, 0)
+                    }
+                    info.addView(TextView(this@SmsAppActivity).apply {
+                        text = rows[position].first
+                        textSize = 14f
+                        setTextColor(ink)
+                        setTypeface(typeface, Typeface.BOLD)
+                    })
+                    info.addView(TextView(this@SmsAppActivity).apply {
+                        text = rows[position].second
+                        textSize = 12f
+                        setTextColor(muted)
+                        maxLines = 2
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                    })
+                    row.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
+                    row.addView(TextView(this@SmsAppActivity).apply {
+                        text = "›"; textSize = 24f; setTextColor(teal)
+                    })
+                    return row
+                }
+            }
             list.setOnItemClickListener { _, _, position, _ -> threadAddress = rows[position].first; render() }
         } else {
-            val list = ListView(this)
+            val list = ListView(this).apply { divider = null; dividerHeight = dp(8); setSelector(android.R.color.transparent) }
             root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
             val rows = loadMessages(threadAddress!!)
-            list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1,
-                rows.map { (body, date, type) -> (if (type == Telephony.Sms.MESSAGE_TYPE_INBOX) "← " else "→ ") + body + "\n" + DateFormat.getDateTimeInstance().format(Date(date)) })
+            list.adapter = object : android.widget.BaseAdapter() {
+                override fun getCount() = rows.size
+                override fun getItem(position: Int) = rows[position]
+                override fun getItemId(position: Int) = position.toLong()
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                    val item = rows[position]
+                    val outgoing = item.third != Telephony.Sms.MESSAGE_TYPE_INBOX
+                    val wrap = LinearLayout(this@SmsAppActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = if (outgoing) Gravity.END else Gravity.START
+                        setPadding(dp(3), dp(2), dp(3), dp(2))
+                    }
+                    val bubble = TextView(this@SmsAppActivity).apply {
+                        text = item.first + "\n" + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(item.second))
+                        textSize = 13f
+                        setTextColor(if (outgoing) Color.WHITE else ink)
+                        setPadding(dp(13), dp(10), dp(13), dp(8))
+                        maxWidth = (resources.displayMetrics.widthPixels * .78f).toInt()
+                        background = surface(if (outgoing) teal else Color.WHITE, 16)
+                    }
+                    wrap.addView(bubble, ViewGroup.LayoutParams(-2, -2))
+                    return wrap
+                }
+            }
             if (rows.isNotEmpty()) list.setSelection(rows.size - 1)
-            root.addView(button("Reply") { compose(threadAddress) })
+            root.addView(button("Reply   ↗") { compose(threadAddress) }, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(10) })
         }
         setContentView(root)
     }
