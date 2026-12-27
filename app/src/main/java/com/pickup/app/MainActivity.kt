@@ -560,31 +560,38 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(2), 0, dp(2))
         }
-        fun commsTile(symbol: String, label: String, subtitle: String, action: () -> Unit) {
+        fun commsTile(iconRes: Int, label: String, action: () -> Unit) {
             val tile = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                background = shape(cCard, 16, 1, cLine)
-                setPadding(dp(5), dp(13), dp(5), dp(12))
+                background = shape(cCard, 22, 1, Color.parseColor("#E8EEEE"))
+                setPadding(dp(8), dp(12), dp(8), dp(11))
                 isClickable = true
                 isFocusable = true
-                contentDescription = "$label. $subtitle"
+                contentDescription = label
                 setOnClickListener { action() }
+                elevation = dp(1).toFloat()
             }
-            tile.addView(tv(symbol, 25f, cPrimary, true))
-            tile.addView(tv(label, 13f, cText, true), lp(t = 4))
-            tile.addView(tv(subtitle, 10f, cMuted), lp(t = 2))
-            comms.addView(tile, LinearLayout.LayoutParams(0, dp(92), 1f).apply {
-                setMargins(dp(3), 0, dp(3), 0)
+            val icon = ImageView(this).apply {
+                setImageResource(iconRes)
+                imageTintList = ColorStateList.valueOf(cPrimary)
+                background = shape(cTint, 22)
+                setPadding(dp(13), dp(13), dp(13), dp(13))
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+            }
+            tile.addView(icon, LinearLayout.LayoutParams(dp(52), dp(52)))
+            tile.addView(tv(label, 12f, cText, true), lp(t = 8))
+            comms.addView(tile, LinearLayout.LayoutParams(0, dp(94), 1f).apply {
+                setMargins(dp(5), dp(2), dp(5), dp(2))
             })
         }
-        commsTile("⌕", "Dialpad", "Call anyone") {
+        commsTile(android.R.drawable.sym_action_call, "Phone") {
             startActivity(Intent(this, DialerActivity::class.java))
         }
-        commsTile("✉", "Messages", "System inbox") {
+        commsTile(android.R.drawable.ic_dialog_email, "Messages") {
             startActivity(Intent(this, SmsAppActivity::class.java))
         }
-        commsTile("♙", "Contacts", "People & numbers") {
+        commsTile(android.R.drawable.ic_menu_myplaces, "Contacts") {
             startActivity(Intent(this, ContactDirectoryActivity::class.java))
         }
         col.addView(comms, lp(t = 10, b = 4))
