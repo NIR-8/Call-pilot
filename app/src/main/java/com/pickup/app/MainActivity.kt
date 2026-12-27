@@ -823,6 +823,23 @@ class MainActivity : Activity() {
         cl.addView(sw("Sync SMS to OneVault", "cloud_sms", false, "Separate consent; disabled by default. OTP and verification messages are excluded."))
         cl.addView(sw("Sync contacts to OneVault", "cloud_contacts", false, "Separate consent; uploads an encrypted address-book snapshot once per day."))
         cl.addView(sw("Instant commands", "live_cmds", false, "Keeps remote call controls responsive") { LiveService.sync(this) })
+        cl.addView(sw("Allow website to send SMS", "remote_sms_enabled", false, "Off by default. Only numbers listed below can receive remote SMS; maximum 10 per day."))
+        val remoteSmsAllowlist = EditText(this).apply {
+            hint = "Allowed numbers (comma separated)"
+            textSize = 14f; setSingleLine(false); minLines = 2; maxLines = 3
+            setTextColor(cText); setHintTextColor(Color.parseColor("#8A9695"))
+            background = shape(Color.parseColor("#F8FAFA"), 10, 1)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setText(sp.getString("remote_sms_allowlist", ""))
+        }
+        cl.addView(remoteSmsAllowlist, lp(t = 8))
+        cl.addView(btn("Save allowed numbers") {
+            val cleaned = remoteSmsAllowlist.text.toString().split(",", ";", "\\n")
+                .map { it.filter { ch -> ch.isDigit() } }.filter { it.length >= 5 }.distinct()
+            sp.edit().putString("remote_sms_allowlist", cleaned.joinToString(",")).apply()
+            remoteSmsAllowlist.setText(cleaned.joinToString(", "))
+            Toast.makeText(this, cleaned.size.toString() + " allowed number(s) saved", Toast.LENGTH_SHORT).show()
+        }, lp(t = 6))
         val vaultId = EditText(this).apply {
             hint = "Vault user ID"; textSize = 14f; setSingleLine(true)
             setTextColor(cText); setHintTextColor(Color.parseColor("#8A9695"))
