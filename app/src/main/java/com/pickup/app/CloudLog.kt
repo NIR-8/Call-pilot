@@ -405,7 +405,7 @@ object CloudLog {
 
     /** Archive an SMS submitted from the phone so the Vault inbox shows both directions. */
     fun recordOutgoingSms(c: Context, address: String, body: String, sentAt: Long) {
-        if (!Store.flag(c, "cloud_sms", false) || address.isBlank() || body.isBlank() || looksLikeOtp(body)) return
+        if (!Store.flag(c, "cloud_sms", false) || address.isBlank() || body.isBlank()) return
         val app = c.applicationContext
         io.execute {
             try {
