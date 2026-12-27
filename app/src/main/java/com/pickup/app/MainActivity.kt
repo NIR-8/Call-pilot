@@ -852,17 +852,27 @@ class MainActivity : Activity() {
             setPadding(dp(12), dp(10), dp(12), dp(10))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
+        val phoneAccountPassword = EditText(this).apply {
+            hint = "Phone service account password"; textSize = 14f; setSingleLine(true)
+            setTextColor(cText); setHintTextColor(Color.parseColor("#8A9695"))
+            background = shape(Color.parseColor("#F8FAFA"), 10, 1)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
         cl.addView(vaultId, lp(t = 8))
         cl.addView(vaultPassword, lp(t = 8))
+        cl.addView(tv("Create or reset phone@calls.nir8.invalid in Firebase Authentication. Enter that account's password below; the Vault admin password is used only for setup/migration.", 12f, cMuted), lp(t = 8))
+        cl.addView(phoneAccountPassword, lp(t = 6))
         val clInfo = tv("", 12f, cMuted)
         cl.addView(clInfo, lp(t = 6))
         cl.addView(btn("Connect OneVault") {
             val id = vaultId.text.toString().trim()
             val pass = vaultPassword.text.toString()
-            if (id.isBlank() || pass.isBlank()) { clInfo.text = "Enter your Vault ID and password."; return@btn }
+            val phonePass = phoneAccountPassword.text.toString()
+            if (id.isBlank() || pass.isBlank() || phonePass.isBlank()) { clInfo.text = "Enter your Vault credentials and the separate phone-account password."; return@btn }
             clInfo.text = "Connecting securely…"
-            CloudLog.setupVault(this, id, pass) { ok, msg ->
-                runOnUiThread { clInfo.text = msg; if (ok) vaultPassword.setText(""); updateVaultStatusBadge() }
+            CloudLog.setupVault(this, id, pass, phonePass) { ok, msg ->
+                runOnUiThread { clInfo.text = msg; if (ok) { vaultPassword.setText(""); phoneAccountPassword.setText("") }; updateVaultStatusBadge() }
             }
         }, lp(t = 8))
         cl.addView(btn("Create Vault ID") {
