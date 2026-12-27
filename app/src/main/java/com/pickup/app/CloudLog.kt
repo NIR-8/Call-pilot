@@ -296,6 +296,23 @@ object CloudLog {
         val body = JSONObject().put("email", email).put("password", password).put("returnSecureToken", true).toString()
         return post("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + API_KEY, body, null)
     }
+    /** Create (or sign in to) the least-privilege phone identity used for background sync. */
+    private fun phoneServiceAccount(vaultUser: String, vaultPassword: String): Pair<JSONObject, String> {
+        val salt = ("nir8-callpilot-phone-service-v1:" + vaultUser).toByteArray(Charsets.UTF_8)
+        val spec = PBEKeySpec(vaultPassword.toCharArray(), salt, ITER, 256)
+        val servicePassword = b64(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded)
+        spec.clearPassword()
+        val body = JSONObject().put("email", EMAIL).put("password", servicePassword).put("returnSecureToken", true).toString()
+        val created = post("https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=" + API_KEY, body, null)
+        if (created.first == 200) return JSONObject(created.second) to servicePassword
+        if (created.first == 400) {
+            val existing = authRequest(EMAIL, servicePassword)
+            if (existing.first == 200) return JSONObject(existing.second) to servicePassword
+            throw IllegalStateException("The dedicated phone account already exists with a different credential. Reset phone@calls.nir8.invalid in Firebase Authentication, then reconnect CallPilot. Your Vault admin password was not saved as the phone credential.")
+        }
+        throw IllegalStateException("Could not provision the limited phone account (HTTP " + created.first + "). Check Firebase Email/Password sign-up settings.")
+    }
+
 
     // Legacy passphrase-as-Firebase-password setup removed. New connections must use setupVault().
 
