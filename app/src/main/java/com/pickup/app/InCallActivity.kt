@@ -18,6 +18,8 @@ import android.widget.*
 class InCallActivity : Activity() {
     private lateinit var title: TextView
     private lateinit var state: TextView
+    private lateinit var callerNumber: TextView
+    private var finishPending = false
     private lateinit var answerButton: TextView
     private lateinit var declineButton: TextView
     private lateinit var keypadPanel: GridLayout
@@ -72,9 +74,11 @@ class InCallActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(34); bottomMargin = dp(20)
         })
         title = text("Call", 27f, Color.WHITE, true)
+        callerNumber = text("", 14f, Color.rgb(151, 171, 195))
         state = text("Connecting…", 15f, Color.rgb(177, 193, 211))
         root.addView(title, LinearLayout.LayoutParams(-1, -2))
-        root.addView(state, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        root.addView(callerNumber, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
+        root.addView(state, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
 
         val spacer = View(this)
         root.addView(spacer, LinearLayout.LayoutParams(1, 0, 1f))
@@ -102,7 +106,14 @@ class InCallActivity : Activity() {
         }
         speakerButton = control("Speaker") {
             speakerEnabled = !speakerEnabled
-            CallSession.service?.setAudioRoute(if (speakerEnabled) CallAudioState.ROUTE_SPEAKER else CallAudioState.ROUTE_EARPIECE)
+            val service = CallSession.service
+            val audio = service?.callAudioState
+            if (speakerEnabled && audio != null && audio.supportedRouteMask and CallAudioState.ROUTE_SPEAKER == 0) {
+                speakerEnabled = false
+                Toast.makeText(this, "Speaker route is unavailable", Toast.LENGTH_SHORT).show()
+            } else {
+                service?.setAudioRoute(if (speakerEnabled) CallAudioState.ROUTE_SPEAKER else CallAudioState.ROUTE_EARPIECE)
+            }
             updateControls()
         }
         rowOne.addView(muteButton, LinearLayout.LayoutParams(0, dp(58), 1f).apply { rightMargin = dp(7) })
@@ -146,6 +157,7 @@ class InCallActivity : Activity() {
 
     private fun updateControls() {
         muteButton.text = if (CallSession.service?.callAudioState?.isMuted == true) "Unmute" else "Mute"
+        speakerEnabled = (CallSession.service?.callAudioState?.route ?: 0) and CallAudioState.ROUTE_SPEAKER != 0
         speakerButton.text = if (speakerEnabled) "Speaker on" else "Speaker"
         holdButton.text = if (CallSession.currentCall?.state == Call.STATE_HOLDING || held) "Resume" else "Hold"
     }
@@ -154,10 +166,16 @@ class InCallActivity : Activity() {
         val call = CallSession.currentCall
         if (call == null) {
             title.text = "Call ended"; state.text = " "
-            handler.postDelayed({ if (!isFinishing) finish() }, 900)
+            callerNumber.text = ""
+            if (!finishPending) {
+                finishPending = true
+                handler.postDelayed({ if (!isFinishing) finish() }, 900)
+            }
             return
         }
-        title.text = call.details?.handle?.schemeSpecificPart?.ifBlank { "Call" } ?: "Call"
+        val rawNumber = call.details?.handle?.schemeSpecificPart.orEmpty()
+        title.text = if (rawNumber.isBlank()) "Unknown caller" else Notifier.name(this, rawNumber)
+        callerNumber.text = if (rawNumber.isBlank() || title.text.toString() == rawNumber) "" else rawNumber
         val ringing = call.state == Call.STATE_RINGING
         answerButton.visibility = if (ringing) View.VISIBLE else View.GONE
         declineButton.text = if (ringing) "Decline" else "End call"
@@ -171,9 +189,13 @@ class InCallActivity : Activity() {
             else -> "Call"
         }
         updateControls()
-        if (call.state == Call.STATE_DISCONNECTED) handler.postDelayed({ if (!isFinishing) finish() }, 900)
+        if (call.state == Call.STATE_DISCONNECTED && !finishPending) {
+            finishPending = true
+            handler.postDelayed({ if (!isFinishing) finish() }, 900)
+        }
     }
 
     override fun onResume() { super.onResume(); handler.post(refresh) }
     override fun onPause() { handler.removeCallbacks(refresh); super.onPause() }
+    override fun onDestroy() { handler.removeCallbacksAndMessages(null); super.onDestroy() }
 }
