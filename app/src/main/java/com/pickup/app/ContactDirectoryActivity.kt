@@ -38,7 +38,7 @@ class ContactDirectoryActivity : Activity() {
         search=EditText(this).apply{hint="Search name or number";setSingleLine(true);textSize=15f;setTextColor(ink);setHintTextColor(Color.rgb(160,176,180));background=surface(Color.WHITE,16,Color.rgb(226,235,235));setPadding(dp(14),dp(12),dp(14),dp(12))}
         root.addView(search,LinearLayout.LayoutParams(-1,dp(52)))
         root.addView(Button(this).apply{text="＋   Add contact";isAllCaps=false;setTextColor(Color.WHITE);background=surface(teal,18);setOnClickListener{startActivity(Intent(Intent.ACTION_INSERT,ContactsContract.Contacts.CONTENT_URI))}},LinearLayout.LayoutParams(-1,dp(48)).apply{topMargin=dp(9);bottomMargin=dp(10)})
-        list=ListView(this).apply{divider=null;dividerHeight=dp(7);selector=android.R.color.transparent}
+        list=ListView(this).apply{divider=null;dividerHeight=dp(7);setSelector(android.R.color.transparent)}
         root.addView(list,LinearLayout.LayoutParams(-1,0,1f))
         list.setOnItemClickListener{_,_,position,_->showActions(visible[position])}
         search.addTextChangedListener(object:TextWatcher{
