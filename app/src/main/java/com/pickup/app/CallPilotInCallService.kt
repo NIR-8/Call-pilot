@@ -19,7 +19,7 @@ object CallSession {
     @Volatile var service: CallPilotInCallService? = null
 
     fun refreshCurrent() {
-        val priority = listOf(Call.STATE_ACTIVE, Call.STATE_RINGING, Call.STATE_DIALING,
+        val priority = listOf(Call.STATE_RINGING, Call.STATE_ACTIVE, Call.STATE_DIALING,
             Call.STATE_CONNECTING, Call.STATE_HOLDING)
         currentCall = priority.firstNotNullOfOrNull { wanted -> calls.firstOrNull { it.state == wanted } }
             ?: calls.firstOrNull { it.state != Call.STATE_DISCONNECTED && it.state != Call.STATE_DISCONNECTING }
