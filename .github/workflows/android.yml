@@ -73,6 +73,20 @@ jobs:
           PICKUP_KEY_PASSWORD: ${{ secrets.PICKUP_KEY_PASSWORD }}
         run: gradle --no-daemon --stacktrace assembleRelease
 
+      - name: Normalize APK artifact name
+        run: |
+          set -euo pipefail
+          APK_DIR="app/build/outputs/apk/release"
+          if [ -f "$APK_DIR/app-release.apk" ]; then
+            test -s "$APK_DIR/app-release.apk"
+          elif [ -f "$APK_DIR/app-release-unsigned.apk" ]; then
+            cp "$APK_DIR/app-release-unsigned.apk" "$APK_DIR/app-release.apk"
+          else
+            echo "::error::Release APK output was not found"
+            find app/build/outputs/apk -type f -name '*.apk' -print
+            exit 1
+          fi
+
       - name: Verify stable APK signing certificate
         if: github.ref == 'refs/heads/main'
         run: |
