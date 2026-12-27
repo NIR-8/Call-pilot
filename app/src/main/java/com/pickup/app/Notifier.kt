@@ -53,6 +53,27 @@ object Notifier {
             (Build.VERSION.SDK_INT < 26 || nm.getNotificationChannel(CH)?.importance != NotificationManager.IMPORTANCE_NONE)
     } catch (_: Exception) { false }
 
+    fun newSms(c: Context, address: String) {
+        try {
+            val manager = c.getSystemService(NotificationManager::class.java)
+            val channelId = "callpilot_messages"
+            if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
+                NotificationChannel(channelId, "Messages", NotificationManager.IMPORTANCE_HIGH))
+            val intent = Intent(c, SmsAppActivity::class.java).putExtra("address", address)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            val pending = PendingIntent.getActivity(c, address.hashCode(), intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val n = NotificationCompat.Builder(c, channelId)
+                .setSmallIcon(android.R.drawable.sym_action_email)
+                .setContentTitle("New message from " + name(c, address))
+                .setContentText("Tap to read your message")
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setContentIntent(pending).setAutoCancel(true).build()
+            manager.notify(50000 + (address.hashCode() and 0x3fff), n)
+        } catch (_: Exception) { }
+    }
+
     fun ask(c: Context, number: String) {
         val nm = c.getSystemService(NotificationManager::class.java)
         channel(c)
