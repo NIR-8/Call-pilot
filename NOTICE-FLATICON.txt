@@ -1,0 +1,7 @@
+Flaticon asset requested for the CallPilot launcher icon:
+Phone Call free icon (ID 5585856)
+Author: iconmas
+Source: https://www.flaticon.com/free-icon/phone-call_5585856
+Licence: Free for personal and commercial use with attribution. Attribution is required.
+
+Note: This notice records the intended asset and attribution. The downloaded icon artwork has not yet been added to the Android launcher resources.
