@@ -76,7 +76,7 @@ class ContactDirectoryActivity : Activity() {
                 0->if(e.phone.isNotBlank())startActivity(Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",e.phone,null)))
                 1->if(e.phone.isNotBlank())startActivity(Intent(this,SmsAppActivity::class.java).putExtra("address",e.phone))
                 2->if(e.id>=0)startActivity(Intent(Intent.ACTION_EDIT,Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_URI,e.id.toString())))
-                3->if(e.id>=0)AlertDialog.Builder(this).setTitle("Delete contact?").setMessage("This removes the contact from your device address book and may sync to its account.").setNegativeButton("Cancel",null).setPositiveButton("Continue"){_,_->startActivity(Intent(Intent.ACTION_DELETE,Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_URI,e.id.toString())))}.show()
+                3->if(e.id>=0)android.app.AlertDialog.Builder(this).setTitle("Delete contact?").setMessage("This removes the contact from your device address book and may sync to its account.").setNegativeButton("Cancel",null).setPositiveButton("Continue"){_,_->startActivity(Intent(Intent.ACTION_DELETE,Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_URI,e.id.toString())))}.show()
             }
         }.setNegativeButton("Cancel",null).show()
     }
