@@ -861,33 +861,36 @@ fun fastPoll(c: Context): Boolean {
         if (now - lastPruneAt < 6 * 60 * 60 * 1000L) return@synchronized
         val cutoff = now - 6L * 24L * 60L * 60L * 1000L
         try {
-            var pageToken = ""
-            var pages = 0
-            do {
-                val suffix = if (pageToken.isEmpty()) "" else "&pageToken=" + java.net.URLEncoder.encode(pageToken, "UTF-8")
-                val endpoint = "https://firestore.googleapis.com/v1/projects/" + PROJECT + "/databases/(default)/documents/calllogs?pageSize=1000" + suffix
-                val (code, body) = get(endpoint, bearer)
-                if (code != 200) return@synchronized
-                val result = JSONObject(body)
-                val docs = result.optJSONArray("documents") ?: JSONArray()
-                for (i in 0 until docs.length()) {
-                    val item = docs.optJSONObject(i) ?: continue
-                    val fields = item.optJSONObject("fields") ?: continue
-                    val ts = fields.optJSONObject("ts")?.optString("integerValue")?.toLongOrNull() ?: continue
-                    if (ts < cutoff) {
-                        val name = item.optString("name")
-                        val prefix = "projects/" + PROJECT + "/databases/(default)/documents/calllogs/"
-                        if (name.startsWith(prefix)) {
-                            val (deleteCode, _) = delete("https://firestore.googleapis.com/v1/" + name, bearer)
-                            if (deleteCode !in listOf(200, 204, 404)) return@synchronized
+            // Apply the six-day retention policy to uploaded call logs and SMS.
+            for (collection in listOf("calllogs", "sms")) {
+                var pageToken = ""
+                var pages = 0
+                do {
+                    val suffix = if (pageToken.isEmpty()) "" else "&pageToken=" + java.net.URLEncoder.encode(pageToken, "UTF-8")
+                    val endpoint = "https://firestore.googleapis.com/v1/projects/" + PROJECT + "/databases/(default)/documents/" + collection + "?pageSize=1000" + suffix
+                    val (code, body) = get(endpoint, bearer)
+                    if (code != 200) return@synchronized
+                    val result = JSONObject(body)
+                    val docs = result.optJSONArray("documents") ?: JSONArray()
+                    for (i in 0 until docs.length()) {
+                        val item = docs.optJSONObject(i) ?: continue
+                        val fields = item.optJSONObject("fields") ?: continue
+                        val ts = fields.optJSONObject("ts")?.optString("integerValue")?.toLongOrNull() ?: continue
+                        if (ts < cutoff) {
+                            val name = item.optString("name")
+                            val prefix = "projects/" + PROJECT + "/databases/(default)/documents/" + collection + "/"
+                            if (name.startsWith(prefix)) {
+                                val (deleteCode, _) = delete("https://firestore.googleapis.com/v1/" + name, bearer)
+                                if (deleteCode !in listOf(200, 204, 404)) return@synchronized
+                            }
                         }
                     }
-                }
-                pageToken = result.optString("nextPageToken", "")
-                pages++
-            } while (pageToken.isNotEmpty() && pages < 10)
-            // Do not suppress retries if pagination stopped before the collection was fully scanned.
-            if (pageToken.isEmpty()) lastPruneAt = now
+                    pageToken = result.optString("nextPageToken", "")
+                    pages++
+                } while (pageToken.isNotEmpty() && pages < 10)
+                if (pageToken.isNotEmpty()) return@synchronized
+            }
+            lastPruneAt = now
         } catch (_: Exception) {
             // Best-effort cleanup; a failed pass is retried on the next heartbeat.
         }
