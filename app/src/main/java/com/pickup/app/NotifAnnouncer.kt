@@ -81,9 +81,7 @@ class NotifAnnouncer : NotificationListenerService(), TextToSpeech.OnInitListene
         val sp = Store.sp(this)
         val lang = sp.getString("lang", "") ?: ""
         val vn = sp.getString("voice", "") ?: ""
-        val rate = sp.getInt("rate", 100)
-        val pitch = sp.getInt("pitch", 100)
-        val sig = "$lang|$vn|$rate|$pitch"
+        val sig = "$lang|$vn|100|100"
         if (sig == cfgSig) return
         cfgSig = sig
         eff = lang
@@ -96,8 +94,8 @@ class NotifAnnouncer : NotificationListenerService(), TextToSpeech.OnInitListene
             val v = try { t.voices?.firstOrNull { it.name == vn && it.locale.language == want } } catch (e: Exception) { null }
             if (v != null) t.voice = v
         }
-        t.setSpeechRate(rate / 100f)
-        t.setPitch(pitch / 100f)
+        t.setSpeechRate(1.0f)
+        t.setPitch(1.0f)
     }
 
     /** Lowers whatever media is playing while the announcement is spoken. */
