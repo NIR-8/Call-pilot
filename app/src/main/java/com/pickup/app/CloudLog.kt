@@ -707,10 +707,31 @@ fun fastPoll(c: Context): Boolean {
             "sms" -> {
                 val to = j.optString("to", "").filter { it.isDigit() || it == '+' }
                 val text = j.optString("text", "").trim().take(480)
-                if (to.count { it.isDigit() } < 5 || text.isEmpty()) { ack(c, sent, "Text refused (bad number or empty)"); return true }
-                Actions.sms(c, to, text, true)
-                Store.log(c, "Remote command: text sent to $to")
-                ack(c, sent, "Text sent to $to")
+                val digits = to.filter { it.isDigit() }
+                val prefs = Store.sp(c)
+                val allowed = (prefs.getString("remote_sms_allowlist", "") ?: "").split(",", ";", "\\n")
+                    .map { it.filter { ch -> ch.isDigit() } }.filter { it.length >= 5 }
+                val today = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.ROOT).format(java.util.Date())
+                val count = if (prefs.getString("remote_sms_day", "") == today) prefs.getInt("remote_sms_count", 0) else 0
+                if (!Store.flag(c, "remote_sms_enabled", false)) {
+                    ack(c, sent, "Text refused: remote SMS is disabled on the phone"); return true
+                }
+                if (digits.length < 5 || text.isEmpty() || digits !in allowed) {
+                    ack(c, sent, "Text refused: number is not on the phone's allowlist"); return true
+                }
+                if (count >= 10) {
+                    ack(c, sent, "Text refused: daily remote SMS limit reached"); return true
+                }
+                val queued = Actions.sms(c, to, text, true)
+                if (queued) {
+                    prefs.edit().putString("remote_sms_day", today).putInt("remote_sms_count", count + 1).apply()
+                    Notifier.remoteSmsQueued(c, to)
+                    Store.log(c, "Remote SMS queued for $to")
+                    ack(c, sent, "Text queued for $to (10/day limit)")
+                } else {
+                    Store.log(c, "Remote SMS failed to queue for $to")
+                    ack(c, sent, "Text could not be queued")
+                }
             }
             "offline" -> {
                 // applied right after the status is sent, so the website still sees the answer; coming back online is done on the phone
