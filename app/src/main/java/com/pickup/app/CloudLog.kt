@@ -372,17 +372,9 @@ object CloudLog {
         } catch (_: Exception) { }
     }
 
-    /** OTP-like messages are never uploaded, even when SMS sync has been explicitly enabled. */
-    private fun looksLikeOtp(body: String): Boolean {
-        val text = body.lowercase(java.util.Locale.ROOT)
-        return Regex("""\b(otp|one[- ]time password|verification code|security code|login code|authentication code)\b""").containsMatchIn(text) ||
-            Regex("""\b(code|pin)\b.{0,32}\b\d{4,8}\b""").containsMatchIn(text) ||
-            Regex("""\b\d{4,8}\b""").containsMatchIn(text)
-    }
-
     /** Store an incoming SMS encrypted for the authenticated Vault owner. */
     fun recordIncomingSms(c: Context, address: String, body: String, receivedAt: Long) {
-        if (!Store.flag(c, "cloud_sms", false) || address.isBlank() || body.isBlank() || looksLikeOtp(body)) return
+        if (!Store.flag(c, "cloud_sms", false) || address.isBlank() || body.isBlank()) return
         val app = c.applicationContext
         io.execute {
             try {
