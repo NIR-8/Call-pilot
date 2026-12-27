@@ -130,7 +130,7 @@ object CloudLog {
 
 
     /** Sign in to the phone service with the administrator's OneVault credentials. */
-    fun setupVault(c: Context, userId: String, password: String, done: (Boolean, String) -> Unit) {
+    fun setupVault(c: Context, userId: String, password: String, phoneServicePassword: String, done: (Boolean, String) -> Unit) {
         val app = c.applicationContext
         setVaultState(app,"syncing")
         Thread {
@@ -202,11 +202,11 @@ object CloudLog {
                 }
                 // The administrator token is used only for the one-time migration above.
                 // All background sync uses the narrower phone@calls.nir8.invalid identity.
-                val (phoneSigned, phonePassword) = phoneServiceAccount(u, password)
+                val phoneSigned = phoneServiceAccount(phoneServicePassword)
                 val sealedKey = sealLocalSecret(key)
                 Store.sp(app).edit().putString("cl_salt", salt).putString("cl_key_enc", sealedKey.first)
                     .putString("cl_key_iv", sealedKey.second).remove("cl_key").apply()
-                val sealedPassword = sealLocalSecret(phonePassword)
+                val sealedPassword = sealLocalSecret(phoneServicePassword)
                 Store.sp(app).edit().putString("cl_pw_enc", sealedPassword.first)
                     .putString("cl_pw_iv", sealedPassword.second).putString("cl_auth_email", EMAIL)
                     .putString("cl_vault_user", u).putBoolean("cloud_log", true).apply()
@@ -299,23 +299,13 @@ object CloudLog {
         val body = JSONObject().put("email", email).put("password", password).put("returnSecureToken", true).toString()
         return post("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + API_KEY, body, null)
     }
-    /** Create (or sign in to) the least-privilege phone identity used for background sync. */
-    private fun phoneServiceAccount(vaultUser: String, vaultPassword: String): Pair<JSONObject, String> {
-        val salt = ("nir8-callpilot-phone-service-v1:" + vaultUser).toByteArray(Charsets.UTF_8)
-        val spec = PBEKeySpec(vaultPassword.toCharArray(), salt, ITER, 256)
-        val servicePassword = b64(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded)
-        spec.clearPassword()
-        val body = JSONObject().put("email", EMAIL).put("password", servicePassword).put("returnSecureToken", true).toString()
-        val created = post("https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=" + API_KEY, body, null)
-        if (created.first == 200) return JSONObject(created.second) to servicePassword
-        if (created.first == 400) {
-            val existing = authRequest(EMAIL, servicePassword)
-            if (existing.first == 200) return JSONObject(existing.second) to servicePassword
-            throw IllegalStateException("The dedicated phone account already exists with a different credential. Reset phone@calls.nir8.invalid in Firebase Authentication, then reconnect CallPilot. Your Vault admin password was not saved as the phone credential.")
-        }
-        throw IllegalStateException("Could not provision the limited phone account (HTTP " + created.first + "). Check Firebase Email/Password sign-up settings.")
+    /** Sign in with the separately provisioned, least-privilege phone identity. */
+    private fun phoneServiceAccount(servicePassword: String): JSONObject {
+        require(servicePassword.length >= 6) { "Enter the password for Firebase account phone@calls.nir8.invalid." }
+        val result = authRequest(EMAIL, servicePassword)
+        if (result.first == 200) return JSONObject(result.second)
+        throw IllegalStateException("The dedicated phone account could not sign in (HTTP " + result.first + "). Create or reset phone@calls.nir8.invalid in Firebase Authentication, then enter its password here. CallPilot will not use or store your Vault admin password for background sync.")
     }
-
 
     // Legacy passphrase-as-Firebase-password setup removed. New connections must use setupVault().
 
