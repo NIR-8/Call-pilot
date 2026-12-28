@@ -102,7 +102,11 @@ class AssistantService : Service() {
             return START_NOT_STICKY
         }
         startAt = android.os.SystemClock.elapsedRealtime()
-        if (!demo) { watchCall(); startAnswerGestures() }
+        val callWatchStarted = if (!demo) watchCall() else false
+        if (!demo) startAnswerGestures()
+        if (customRingtone && !demo && !callWatchStarted) {
+            Store.log(this, "Call-state watcher could not start; custom ringtone will stop at its safety timeout.")
+        }
         // Start the selected ringtone immediately, before asynchronous TTS initialization.
         if (customRingtone) startBackingMusic()
         lateinit var createdTts: TextToSpeech
@@ -110,7 +114,15 @@ class AssistantService : Service() {
             if (tts === createdTts) onTtsInit(status, createdTts)
         }
         tts = createdTts
-        if (!customRingtone) h.postDelayed({ stopSelfResult(id) }, 60_000)
+        // A missing/failed phone-state callback must never leave a looping ringtone
+        // running forever. Normal call-state events stop it sooner when available.
+        h.postDelayed({
+            if (!finished && !destroyed) {
+                if (customRingtone) Store.log(this, "Custom ringtone safety timeout reached; stopping ringtone playback.")
+                stopBackingMusic()
+                stopSelfResult(id)
+            }
+        }, 60_000L)
         return START_NOT_STICKY
     }
 
@@ -295,8 +307,12 @@ class AssistantService : Service() {
         try { player?.release() } catch (_: Exception) { }
     }
 
-    private fun watchCall() {
-        try {
+    private fun watchCall(): Boolean {
+        if (checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            Store.log(this, "Call watching unavailable: READ_PHONE_STATE permission is not granted.")
+            return false
+        }
+        return try {
             val tm = getSystemService(TelephonyManager::class.java)
             if (Build.VERSION.SDK_INT >= 31) {
                 val c = object : TelephonyCallback(), TelephonyCallback.CallStateListener {
@@ -311,7 +327,11 @@ class AssistantService : Service() {
                 @Suppress("DEPRECATION")
                 tm.listen(l, PhoneStateListener.LISTEN_CALL_STATE); tcb = l
             }
-        } catch (e: Throwable) { Store.log(this, "Call watching unavailable: ${e.javaClass.simpleName}") }
+            true
+        } catch (e: Throwable) {
+            Store.log(this, "Call watching unavailable: ${e.javaClass.simpleName}")
+            false
+        }
     }
 
 

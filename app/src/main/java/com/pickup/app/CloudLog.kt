@@ -130,15 +130,18 @@ object CloudLog {
 
 
     /** Sign in to the phone service with the administrator's OneVault credentials. */
-    fun setupVault(c: Context, userId: String, password: String, phoneServicePassword: String, done: (Boolean, String) -> Unit) {
+    fun setupVault(c: Context, userId: String, password: String, phoneServicePassword: String, vaultEmail: String = "", done: (Boolean, String) -> Unit) {
         val app = c.applicationContext
         setVaultState(app,"syncing")
         Thread {
             try {
                 val u = userId.trim().lowercase()
-                require(u == "232615") { "Pickup remote controls require administrator Vault ID 232615." }
+                require(u.isNotBlank()) { "Enter your Vault ID." }
                 require(password.isNotEmpty()) { "Enter your Vault password." }
-                var email = u + "@vault.nir8.invalid"
+                // Preserve an already saved account email. Otherwise use the explicit
+                // email entered by the user, or the legacy synthetic Vault-ID address.
+                val savedVaultEmail = Store.sp(app).getString("cl_vault_email", "").orEmpty()
+                var email = vaultEmail.trim().ifBlank { savedVaultEmail }.ifBlank { u + "@vault.nir8.invalid" }
                 var authPw = ""
                 var v2Password = ""
                 var authVersion = 0
@@ -155,11 +158,15 @@ object CloudLog {
                     if (result.first !in listOf(400, 401)) throw IllegalStateException("Vault sign-in failed (HTTP " + result.first + ").")
                 }
                 if (auth == null) {
-                    email = "tvk.manojkumar15@gmail.com"
+                    // Legacy Vault accounts may use the entered email with the original
+                    // un-derived password. This keeps that login path available without
+                    // embedding a personal address in the app.
                     val result = authRequest(email, password)
                     if (result.first == 200) { auth = JSONObject(result.second); authPw = password }
                 }
-                var signed = auth ?: throw IllegalArgumentException("Vault ID or password is incorrect.")
+                var signed = auth ?: throw IllegalArgumentException(
+                    "Vault ID, email or password is incorrect. If this account previously used an email login, enter that email and try again."
+                )
                 if (authVersion == 1 && v2Password.isNotBlank()) {
                     val updateBody = JSONObject().put("idToken", signed.getString("idToken"))
                         .put("password", v2Password).put("returnSecureToken", true).toString()
@@ -214,7 +221,7 @@ object CloudLog {
                 val sealedPassword = sealLocalSecret(effectivePhonePassword)
                 Store.sp(app).edit().putString("cl_pw_enc", sealedPassword.first)
                     .putString("cl_pw_iv", sealedPassword.second).putString("cl_auth_email", EMAIL)
-                    .putString("cl_vault_user", u).putBoolean("cloud_log", true).apply()
+                    .putString("cl_vault_user", u).putString("cl_vault_email", email).putBoolean("cloud_log", true).apply()
                 token = phoneSigned.getString("idToken")
                 tokenExp = System.currentTimeMillis() + phoneSigned.optLong("expiresIn", 3600) * 1000L
                 enqueue(app, "Call log connected to OneVault")

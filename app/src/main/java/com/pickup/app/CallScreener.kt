@@ -9,6 +9,7 @@ import android.telecom.CallScreeningService
 import android.telecom.PhoneAccountHandle
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
+import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 
 /** On every incoming call: VIP / repeat callers ring through, schedules auto-reply, others are announced with notification actions. */
@@ -140,11 +141,22 @@ class CallScreener : CallScreeningService() {
         val sch = Store.activeSchedule(this)
         if (sch != null) {
             val shouldText = Store.flag(this, "s${sch}_text", true)
-            val queued = if (shouldText) Actions.sms(this, number, Store.text(this, "s${sch}_msg", if (sch == 1) Strings.sleeping(this) else Strings.working(this))) else false
+            val cooldownAllowed = shouldText && Store.shouldTextAutoReply(this, number)
+            val queued = if (cooldownAllowed) Actions.sms(this, number, Store.text(this, "s${sch}_msg", if (sch == 1) Strings.sleeping(this) else Strings.working(this))) else false
             val sn = Store.sp(this).getString("s${sch}_name", "")?.takeIf { it.isNotBlank() } ?: "schedule $sch"
-            if (!shouldText || queued) Store.markScreened(this, number)
-            Store.addHandled(this, number, "Auto: $sn" + if (shouldText && !queued) " (SMS failed)" else "")
-            Store.log(this, "  -> auto-handled by $sn" + if (ringOut()) " (rang out silently)" else "")
+            // Suppress the call-log fallback when the schedule intentionally handled
+            // the call (SMS off, cooldown active, or SMS accepted). If submission fails,
+            // release the reservation and let the missed-call fallback try once.
+            if (!shouldText || !cooldownAllowed || queued) Store.markScreened(this, number)
+            else if (!queued) Store.clearAutoReplyCooldown(this, number)
+            val detail = when {
+                !shouldText -> "SMS off"
+                !cooldownAllowed -> "SMS cooldown"
+                queued -> "reply queued"
+                else -> "SMS failed"
+            }
+            Store.addHandled(this, number, "Auto: $sn ($detail)")
+            Store.log(this, "  -> auto-handled by $sn ($detail)" + if (ringOut()) " (rang out silently)" else "")
             respond(details, declineResponse())
             return
         }
@@ -168,7 +180,11 @@ class CallScreener : CallScreeningService() {
         // Use the imported track as the sole ringtone only when the user selected one.
         // Without a selection, preserve Android normal ringing.
         val selectedRingtone = AnnouncementMusic.choose(this)
-        val customRingtone = selectedRingtone != null
+        val canWatchCallState = ContextCompat.checkSelfPermission(this, android.Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+        val customRingtone = selectedRingtone != null && canWatchCallState
+        if (selectedRingtone != null && !canWatchCallState) {
+            Store.log(this, "  -> custom ringtone skipped: grant Phone state permission so CallPilot can stop it when the call ends")
+        }
         // Start the caller announcement FIRST. If Android refuses, ring normally instead of leaving the call silent.
         try {
             val svc = Intent(this, AssistantService::class.java)

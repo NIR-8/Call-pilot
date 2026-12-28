@@ -64,26 +64,6 @@ object Notifier {
             (Build.VERSION.SDK_INT < 26 || nm.getNotificationChannel(CH)?.importance != NotificationManager.IMPORTANCE_NONE)
     } catch (_: Exception) { false }
 
-    fun mmsUnsupported(c: Context) {
-        try {
-            val manager = c.getSystemService(NotificationManager::class.java)
-            val channelId = "callpilot_mms_warning"
-            if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
-                NotificationChannel(channelId, "MMS compatibility", NotificationManager.IMPORTANCE_HIGH))
-            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            val pending = PendingIntent.getActivity(c, 6151, intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            val n = NotificationCompat.Builder(c, channelId)
-                .setSmallIcon(android.R.drawable.sym_action_email)
-                .setContentTitle("MMS received — open your Messages app")
-                .setContentText("CallPilot cannot decode or store MMS yet. Your system Messages app remains responsible for it.")
-                .setContentIntent(pending).setAutoCancel(true)
-                .setCategory(NotificationCompat.CATEGORY_MESSAGE).build()
-            manager.notify(6151, n)
-        } catch (_: Exception) { }
-    }
-
     fun remoteSmsQueued(c: Context, number: String) {
         try {
             val manager = c.getSystemService(NotificationManager::class.java)
@@ -96,6 +76,27 @@ object Notifier {
                 .setContentText("A message was queued for " + number)
                 .setAutoCancel(true).build()
             manager.notify(59001, n)
+        } catch (_: Exception) { }
+    }
+
+    fun smsFailed(c: Context, number: String, action: String) {
+        try {
+            val manager = c.getSystemService(NotificationManager::class.java)
+            val channelId = "callpilot_sms_failed"
+            if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
+                NotificationChannel(channelId, "SMS send failures", NotificationManager.IMPORTANCE_HIGH))
+            val open = PendingIntent.getActivity(c, 61002,
+                Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val who = name(c, number)
+            val n = NotificationCompat.Builder(c, channelId)
+                .setSmallIcon(android.R.drawable.stat_notify_error)
+                .setContentTitle("CallPilot couldn't send the reply")
+                .setContentText("Message to $who was not submitted. The call was left ringing.")
+                .setStyle(NotificationCompat.BigTextStyle().bigText("The $action reply to $who could not be submitted. The call was not ended; check SMS permission, SIM availability and network coverage."))
+                .setContentIntent(open).setAutoCancel(true)
+                .setCategory(NotificationCompat.CATEGORY_ERROR).build()
+            manager.notify(61002, n)
         } catch (_: Exception) { }
     }
 
