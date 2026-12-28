@@ -165,9 +165,16 @@ class CallScreener : CallScreeningService() {
             Store.log(this, "  ! Notifications are disabled; allowing normal ringing")
             respond(details, allow); return
         }
+        // Use the imported track as the sole ringtone only when the user selected one.
+        // Without a selection, preserve Android normal ringing.
+        val selectedRingtone = AnnouncementMusic.choose(this)
+        val customRingtone = selectedRingtone != null
         // Start the caller announcement FIRST. If Android refuses, ring normally instead of leaving the call silent.
         try {
-            val svc = Intent(this, AssistantService::class.java).putExtra("number", number)
+            val svc = Intent(this, AssistantService::class.java)
+                .putExtra("number", number)
+                .putExtra("custom_ringtone", customRingtone)
+                .putExtra("ringtone_uri", selectedRingtone?.first?.toString().orEmpty())
             try { ContextCompat.startForegroundService(this, svc) }
             catch (e0: Exception) { Store.log(this, "  ! Foreground start refused (${e0.javaClass.simpleName}), trying plain start"); startService(svc) }
         } catch (e: Exception) {
@@ -184,7 +191,8 @@ class CallScreener : CallScreeningService() {
             respond(details, allow)
             return
         }
-        respond(details, allow)
-        Store.log(this, "  -> normal ringing preserved; announcement and notification actions ready")
+        val response = if (customRingtone) CallResponse.Builder().setSilenceCall(true).build() else allow
+        respond(details, response)
+        Store.log(this, if (customRingtone) "  -> selected CallPilot ringtone only; voice announcement and notification actions ready" else "  -> normal ringing preserved; announcement and notification actions ready")
     }
 }
