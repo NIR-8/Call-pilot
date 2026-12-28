@@ -54,6 +54,10 @@ class SmsAppActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.READ_SMS), REQUEST_READ_SMS)
             return
         }
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 703)
+            return
+        }
         threadAddress = intent.getStringExtra("address")
             ?: intent.data?.schemeSpecificPart?.substringBefore("?")
         render()
@@ -335,14 +339,27 @@ class SmsAppActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQUEST_READ_SMS) {
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-                threadAddress = intent.getStringExtra("address")
-                    ?: intent.data?.schemeSpecificPart?.substringBefore("?")
-                render()
+                if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 703)
+                } else {
+                    threadAddress = intent.getStringExtra("address")
+                        ?: intent.data?.schemeSpecificPart?.substringBefore("?")
+                    render()
+                }
             }
             else {
                 Toast.makeText(this, "Allow SMS access to view the CallPilot inbox. Your default Messages app still receives MMS.", Toast.LENGTH_LONG).show()
                 finish()
             }
+            return
+        }
+        if (requestCode == 703) {
+            threadAddress = intent.getStringExtra("address")
+                ?: intent.data?.schemeSpecificPart?.substringBefore("?")
+            if (grantResults.firstOrNull() != PackageManager.PERMISSION_GRANTED) {
+                Toast.makeText(this, "Contact names and contact search need Contacts permission. Number and message search remain available.", Toast.LENGTH_LONG).show()
+            }
+            render()
             return
         }
         if (requestCode == 93) {
