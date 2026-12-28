@@ -10,7 +10,6 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.provider.Telephony
-import android.provider.ContactsContract
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
 import android.Manifest
@@ -20,7 +19,6 @@ import android.view.ViewGroup
 import android.widget.*
 import java.text.DateFormat
 import java.util.Date
-import java.util.Locale
 
 /** SMS inbox companion. Android's default messaging app remains responsible for MMS delivery. */
 class SmsAppActivity : Activity() {
@@ -72,66 +70,54 @@ class SmsAppActivity : Activity() {
         if (threadAddress != null) header.addView(button("Back") { threadAddress = null; render() })
         root.addView(header, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
         if (threadAddress == null) {
-            val search = EditText(this).apply {
-                hint = "Search contacts, numbers or messages"
-                setSingleLine(true); textSize = 15f
-                setPadding(dp(14), dp(8), dp(14), dp(8))
-                background = surface(Color.WHITE, 13, Color.rgb(229, 229, 234))
-            }
-            root.addView(search, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
-            root.addView(button("＋   New message") { compose() }, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(10) })
+            root.addView(button("＋   New message") { compose() }, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(10) })
             val list = ListView(this).apply { divider = null; dividerHeight = dp(8); setSelector(android.R.color.transparent) }
             root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
             val rows = loadThreads()
-            val visibleRows = rows.toMutableList()
-            val adapter = object : android.widget.BaseAdapter() {
-                override fun getCount() = visibleRows.size
-                override fun getItem(position: Int) = visibleRows[position]
-                override fun getItemId(position: Int) = getItem(position).first.hashCode().toLong()
+            list.adapter = object : android.widget.BaseAdapter() {
+                override fun getCount() = rows.size
+                override fun getItem(position: Int) = rows[position]
+                override fun getItemId(position: Int) = position.toLong()
                 override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                    val item = getItem(position)
                     val row = LinearLayout(this@SmsAppActivity).apply {
-                        gravity = Gravity.CENTER_VERTICAL; setPadding(dp(13), dp(12), dp(13), dp(12))
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(13), dp(12), dp(13), dp(12))
                         background = surface(Color.WHITE, 16)
                     }
                     val avatar = TextView(this@SmsAppActivity).apply {
-                        text = item.second.firstOrNull()?.uppercase() ?: "?"
-                        gravity = Gravity.CENTER; textSize = 17f; setTextColor(teal)
-                        setTypeface(typeface, Typeface.BOLD); background = surface(Color.rgb(224, 244, 240), 24)
+                        text = rows[position].first.firstOrNull()?.uppercase() ?: "?"
+                        gravity = Gravity.CENTER
+                        textSize = 17f
+                        setTextColor(teal)
+                        setTypeface(typeface, Typeface.BOLD)
+                        background = surface(Color.rgb(224, 244, 240), 24)
                     }
                     row.addView(avatar, LinearLayout.LayoutParams(dp(44), dp(44)))
                     val info = LinearLayout(this@SmsAppActivity).apply {
-                        orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0)
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(12), 0, 0, 0)
                     }
                     info.addView(TextView(this@SmsAppActivity).apply {
-                        text = item.second; textSize = 14f; setTextColor(ink); setTypeface(typeface, Typeface.BOLD)
+                        text = rows[position].first
+                        textSize = 14f
+                        setTextColor(ink)
+                        setTypeface(typeface, Typeface.BOLD)
                     })
                     info.addView(TextView(this@SmsAppActivity).apply {
-                        text = item.third; textSize = 12f; setTextColor(muted); maxLines = 2
+                        text = rows[position].second
+                        textSize = 12f
+                        setTextColor(muted)
+                        maxLines = 2
                         ellipsize = android.text.TextUtils.TruncateAt.END
                     })
                     row.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
-                    row.addView(TextView(this@SmsAppActivity).apply { text = "›"; textSize = 24f; setTextColor(teal) })
+                    row.addView(TextView(this@SmsAppActivity).apply {
+                        text = "›"; textSize = 24f; setTextColor(teal)
+                    })
                     return row
                 }
             }
-            list.adapter = adapter
-            fun filterThreads(query: String) {
-                val q = query.trim().lowercase(Locale.ROOT)
-                visibleRows.clear()
-                visibleRows.addAll(if (q.isBlank()) rows else rows.filter {
-                    it.first.lowercase(Locale.ROOT).contains(q) ||
-                        it.second.lowercase(Locale.ROOT).contains(q) ||
-                        it.third.lowercase(Locale.ROOT).contains(q)
-                })
-                adapter.notifyDataSetChanged()
-            }
-            search.addTextChangedListener(object : android.text.TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { filterThreads(s?.toString().orEmpty()) }
-                override fun afterTextChanged(s: android.text.Editable?) {}
-            })
-            list.setOnItemClickListener { _, _, position, _ -> threadAddress = visibleRows[position].first; render() }
+            list.setOnItemClickListener { _, _, position, _ -> threadAddress = rows[position].first; render() }
         } else {
             val list = ListView(this).apply { divider = null; dividerHeight = dp(8); setSelector(android.R.color.transparent) }
             root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -179,34 +165,16 @@ class SmsAppActivity : Activity() {
         root.addView(dock,LinearLayout.LayoutParams(-1,dp(58)).apply{topMargin=dp(6)})
         setContentView(root)
     }
-    private fun loadThreads(): List<Triple<String,String,String>> {
-        fun numberKey(value: String) = value.filter { it.isDigit() }.takeLast(10)
-        val names = HashMap<String, String>()
+    private fun loadThreads(): List<Pair<String,String>> {
+        val map = linkedMapOf<String, Pair<Long,String>>()
         try {
-            contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
-                null, null, null)?.use { c ->
-                val ni = c.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
-                val pi = c.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                while (c.moveToNext()) {
-                    val key = numberKey(c.getString(pi).orEmpty())
-                    val name = c.getString(ni).orEmpty().trim()
-                    if (key.isNotBlank() && name.isNotBlank() && !names.containsKey(key)) names[key] = name
-                }
-            }
-        } catch (_: SecurityException) { /* Number search still works without Contacts permission. */ }
-        val map = linkedMapOf<String, String>()
-        try {
-            contentResolver.query(Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY),
+            contentResolver.query(Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
                 null, null, Telephony.Sms.DATE + " DESC")?.use { c ->
-                val ai=c.getColumnIndexOrThrow(Telephony.Sms.ADDRESS); val bi=c.getColumnIndexOrThrow(Telephony.Sms.BODY)
-                while(c.moveToNext()) {
-                    val address=c.getString(ai).orEmpty()
-                    if(address.isNotBlank() && !map.containsKey(address)) map[address]=c.getString(bi).orEmpty()
-                }
+                val ai=c.getColumnIndexOrThrow(Telephony.Sms.ADDRESS); val bi=c.getColumnIndexOrThrow(Telephony.Sms.BODY); val di=c.getColumnIndexOrThrow(Telephony.Sms.DATE)
+                while(c.moveToNext()) { val a=c.getString(ai).orEmpty(); if(a.isNotBlank() && !map.containsKey(a)) map[a]=c.getLong(di) to c.getString(bi).orEmpty() }
             }
-        } catch (_: SecurityException) { Toast.makeText(this, "SMS access is not available.", Toast.LENGTH_LONG).show() }
-        return map.map { (address, preview) -> Triple(address, names[numberKey(address)] ?: address, preview) }
+        } catch (_: SecurityException) { Toast.makeText(this, "Set CallPilot as the default SMS app first.", Toast.LENGTH_LONG).show() }
+        return map.map { it.key to it.value.second }
     }
     private fun loadMessages(address: String): List<Triple<String,Long,Int>> {
         val out= mutableListOf<Triple<String,Long,Int>>()
