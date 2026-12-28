@@ -12,8 +12,6 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.content.SharedPreferences
 import android.os.PowerManager
 import android.provider.ContactsContract
@@ -41,10 +39,6 @@ class MainActivity : Activity() {
     private var annRefresh: () -> Unit = {}
     private var handledRefresh: () -> Unit = {}
     private var dashRefresh: () -> Unit = {}
-    private val ticker = Handler(Looper.getMainLooper())
-    private val tick = object : Runnable {
-        override fun run() { try { dashRefresh() } catch (e: Throwable) { }; ticker.postDelayed(this, 30_000) }
-    }
     private val prefL = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> try { dashRefresh() } catch (e: Throwable) { } }
     private val fields = mutableListOf<Pair<String, EditText>>()
     private var tts: TextToSpeech? = null
@@ -188,19 +182,12 @@ class MainActivity : Activity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             setPadding(dp(14), 0, dp(14), 0); background = shape(cBg, 12, 1, cLine)
         }
-        val email = EditText(this).apply {
-            hint = "Vault email (optional for email-based accounts)"; setSingleLine(true)
-            setText(prefs.getString("cl_vault_email", ""))
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
-            setPadding(dp(14), 0, dp(14), 0); background = shape(cBg, 12, 1, cLine)
-        }
         val pass = EditText(this).apply {
             hint = "OneVault password"; setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setPadding(dp(14), 0, dp(14), 0); background = shape(cBg, 12, 1, cLine)
         }
         card.addView(user, LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(10) })
-        card.addView(email, LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(10) })
         card.addView(pass, LinearLayout.LayoutParams(-1, dp(52)))
         page.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
 
@@ -214,7 +201,7 @@ class MainActivity : Activity() {
                 return@setOnClickListener
             }
             signIn.isEnabled = false; signIn.text = "Connecting…"
-            CloudLog.setupVault(this, id, password, "", email.text.toString()) { ok, result ->
+            CloudLog.setupVault(this, id, password, "") { ok, result ->
                 runOnUiThread {
                     Toast.makeText(this, result, Toast.LENGTH_LONG).show()
                     if (ok) {
@@ -285,14 +272,8 @@ class MainActivity : Activity() {
             hint = "Vault user ID"; setSingleLine(true); setText(Store.sp(this@MainActivity).getString("cl_vault_user", ""))
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         }
-        val email = EditText(this).apply {
-            hint = "Vault email (optional for email-based accounts)"; setSingleLine(true)
-            setText(Store.sp(this@MainActivity).getString("cl_vault_email", ""))
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
-        }
         val pass = EditText(this).apply { hint = "Vault password"; setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD }
         page.addView(user, LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(12) })
-        page.addView(email, LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(12) })
         page.addView(pass, LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(18) })
         val connect = Button(this).apply { text = "Connect & sync"; isAllCaps = false }
         page.addView(connect, LinearLayout.LayoutParams(-1, dp(54)).apply { bottomMargin = dp(10) })
@@ -302,7 +283,7 @@ class MainActivity : Activity() {
             val password = pass.text.toString()
             if (id.isBlank() || password.isBlank()) { Toast.makeText(this, "Enter your Vault ID and password.", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
             connect.isEnabled = false; connect.text = "Connecting…"
-            CloudLog.setupVault(this, id, password, "", email.text.toString()) { ok, result ->
+            CloudLog.setupVault(this, id, password, "") { ok, result ->
                 runOnUiThread {
                     connect.isEnabled = true
                     Toast.makeText(this, result, Toast.LENGTH_LONG).show()
@@ -701,14 +682,6 @@ class MainActivity : Activity() {
             setPadding(dp(12), dp(10), dp(12), dp(10))
             setText(Store.sp(this@MainActivity).getString("cl_vault_user", ""))
         }
-        val vaultEmail = EditText(this).apply {
-            hint = "Vault email (optional for email-based accounts)"; textSize = 14f; setSingleLine(true)
-            setText(Store.sp(this@MainActivity).getString("cl_vault_email", ""))
-            setTextColor(cText); setHintTextColor(Color.parseColor("#8A9695"))
-            background = shape(Color.parseColor("#F8FAFA"), 10, 1)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
-        }
         val vaultPassword = EditText(this).apply {
             hint = "Vault password"; textSize = 14f; setSingleLine(true)
             setTextColor(cText); setHintTextColor(Color.parseColor("#8A9695"))
@@ -717,7 +690,6 @@ class MainActivity : Activity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
         cl.addView(vaultId, lp(t = 8))
-        cl.addView(vaultEmail, lp(t = 8))
         cl.addView(vaultPassword, lp(t = 8))
         cl.addView(tv("CallPilot reuses its saved, encrypted phone-service session for background sync. Fresh installations require secure service-link provisioning.", 12f, cMuted), lp(t = 8))
         val clInfo = tv("", 12f, cMuted)
@@ -727,7 +699,7 @@ class MainActivity : Activity() {
             val pass = vaultPassword.text.toString()
             if (id.isBlank() || pass.isBlank()) { clInfo.text = "Enter your Vault ID and password."; return@btn }
             clInfo.text = "Connecting securely…"
-            CloudLog.setupVault(this, id, pass, "", vaultEmail.text.toString()) { ok, msg ->
+            CloudLog.setupVault(this, id, pass, "") { ok, msg ->
                 runOnUiThread { clInfo.text = msg; if (ok) vaultPassword.setText(""); updateVaultStatusBadge() }
             }
         }, lp(t = 8))
@@ -973,18 +945,16 @@ class MainActivity : Activity() {
         super.onResume()
         if (!dashboardBuilt) return
         if(::vaultStatusLabel.isInitialized) updateVaultStatusBadge()
-        Updater.autoCheck(this)
         resumeDashboardWork()
     }
 
     private fun startDash() {
+        // Refresh only when app preferences change; no recurring UI timer.
         Store.sp(this).registerOnSharedPreferenceChangeListener(prefL)
-        ticker.removeCallbacks(tick); ticker.postDelayed(tick, 30_000)
     }
 
     private fun stopDash() {
         Store.sp(this).unregisterOnSharedPreferenceChangeListener(prefL)
-        ticker.removeCallbacks(tick)
     }
 
     override fun onPause() {
