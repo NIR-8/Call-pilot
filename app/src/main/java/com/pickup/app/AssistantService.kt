@@ -242,10 +242,10 @@ class AssistantService : Service() {
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             m.setDataSource(f.absolutePath)
             m.setOnCompletionListener { f.delete(); if (!customRingtone) stopBackingMusic(); releaseAnnouncementAudioFocus(); if (!customRingtone) stopSelf() }
-            m.setOnErrorListener { _, _, _ -> f.delete(); stopBackingMusic(); releaseAnnouncementAudioFocus(); speakTts(text); true }
+            m.setOnErrorListener { _, _, _ -> f.delete(); if (!customRingtone) stopBackingMusic(); releaseAnnouncementAudioFocus(); speakTts(text); true }
             m.setOnPreparedListener { startBackingMusic(); it.start() }
             m.prepareAsync()
-        } catch (e: Exception) { f.delete(); stopBackingMusic(); releaseAnnouncementAudioFocus(); speakTts(text) }
+        } catch (e: Exception) { f.delete(); if (!customRingtone) stopBackingMusic(); releaseAnnouncementAudioFocus(); speakTts(text) }
     }
 
     private fun speakTts(text: String) {
@@ -254,7 +254,7 @@ class AssistantService : Service() {
         startBackingMusic()
         val base = 100 + Store.sp(this).getInt("pause", 50) * 8
         val parts = text.split(Regex("(?<=[.!?।,;:])\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
-        if (parts.isEmpty()) { stopSelf(); return }
+        if (parts.isEmpty()) { if (!customRingtone) stopSelf(); return }
         parts.forEachIndexed { i, p ->
             val last = i == parts.lastIndex
             t.speak(p, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD,
