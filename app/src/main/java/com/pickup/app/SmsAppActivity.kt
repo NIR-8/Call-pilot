@@ -2,7 +2,6 @@ package com.pickup.app
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.app.role.RoleManager
 import android.content.ContentValues
 import android.content.Intent
 import android.os.Bundle
@@ -21,9 +20,9 @@ import android.widget.*
 import java.text.DateFormat
 import java.util.Date
 
-/** First-party SMS inbox and conversation view. Available fully after the user grants the SMS role. */
+/** SMS inbox companion. Android's default messaging app remains responsible for MMS delivery. */
 class SmsAppActivity : Activity() {
-    companion object { private const val REQUEST_SMS_ROLE = 701 }
+    companion object { private const val REQUEST_READ_SMS = 702 }
     private var threadAddress: String? = null
     private var pendingDestination: String? = null
     private var pendingBody: String? = null
@@ -43,38 +42,16 @@ class SmsAppActivity : Activity() {
     }
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        val smsRole = getSystemService(RoleManager::class.java)
-        if (!smsRole.isRoleHeld(RoleManager.ROLE_SMS)) {
-            // CallPilot is SMS-only; MMS is not a product requirement. Request the
-            // Android default SMS role so this in-app inbox can own SMS handling.
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q && smsRole.isRoleAvailable(RoleManager.ROLE_SMS)) {
-                startActivityForResult(smsRole.createRequestRoleIntent(RoleManager.ROLE_SMS), REQUEST_SMS_ROLE)
-            } else {
-                Toast.makeText(this, "This Android version cannot grant CallPilot the SMS role.", Toast.LENGTH_LONG).show()
-                finish()
-            }
+        // CallPilot does not claim the system SMS/MMS role. Android's existing
+        // default messaging app remains responsible for carrier delivery, especially MMS.
+        if (checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.READ_SMS), REQUEST_READ_SMS)
             return
         }
         threadAddress = intent.getStringExtra("address")
             ?: intent.data?.schemeSpecificPart?.substringBefore("?")
         render()
     }
-    @Deprecated("Deprecated in Android API; retained for broad device compatibility")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_SMS_ROLE) {
-            val manager = getSystemService(RoleManager::class.java)
-            if (manager.isRoleHeld(RoleManager.ROLE_SMS)) {
-                threadAddress = intent.getStringExtra("address")
-                    ?: intent.data?.schemeSpecificPart?.substringBefore("?")
-                render()
-            } else {
-                Toast.makeText(this, "CallPilot needs the default SMS role to manage your SMS inbox.", Toast.LENGTH_LONG).show()
-                finish()
-            }
-        }
-    }
-
     private fun render() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -225,6 +202,14 @@ class SmsAppActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_READ_SMS) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) render()
+            else {
+                Toast.makeText(this, "Allow SMS access to view the CallPilot inbox. Your default Messages app still receives MMS.", Toast.LENGTH_LONG).show()
+                finish()
+            }
+            return
+        }
         if (requestCode == 93) {
             val dest = pendingDestination; val body = pendingBody; val dialog = pendingDialog
             pendingDestination = null; pendingBody = null; pendingDialog = null
@@ -244,7 +229,8 @@ class SmsAppActivity : Activity() {
             if (parts.size > 1) manager.sendMultipartTextMessage(dest, null, parts, null, null)
             else manager.sendTextMessage(dest, null, text, null, null)
             val values = ContentValues().apply { put(Telephony.Sms.ADDRESS,dest); put(Telephony.Sms.BODY,text); put(Telephony.Sms.DATE,System.currentTimeMillis()); put(Telephony.Sms.TYPE,Telephony.Sms.MESSAGE_TYPE_SENT); put(Telephony.Sms.READ,1) }
-            contentResolver.insert(Telephony.Sms.Sent.CONTENT_URI, values)
+            // Non-default SMS apps can send via SmsManager but may not write the system Sent provider.
+            try { contentResolver.insert(Telephony.Sms.Sent.CONTENT_URI, values) } catch (_: SecurityException) { }
             CloudLog.recordOutgoingSms(this, dest, text, System.currentTimeMillis())
             dialog.dismiss(); threadAddress = dest; render()
         } catch (e: Exception) { Toast.makeText(this, "Message could not be sent: ${e.message}", Toast.LENGTH_LONG).show() }
