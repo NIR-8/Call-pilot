@@ -218,6 +218,7 @@ class SmsAppActivity : Activity() {
                         background = surface(if (outgoing) teal else Color.WHITE, 16)
                     }
                     if (selectingMessages) {
+                        wrap.orientation = LinearLayout.HORIZONTAL
                         wrap.addView(CheckBox(this@SmsAppActivity).apply {
                             isChecked = selectedMessagePositions.contains(position)
                             buttonTintList = android.content.res.ColorStateList.valueOf(teal)
