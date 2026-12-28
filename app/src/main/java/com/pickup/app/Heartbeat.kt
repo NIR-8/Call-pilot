@@ -1,6 +1,5 @@
 package com.pickup.app
 
-import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -14,35 +13,63 @@ import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.Worker
+import androidx.work.WorkerParameters
+import java.util.concurrent.TimeUnit
 
-/** Wakes every ~15 minutes (and after a reboot / app update) to report status and fetch website commands. */
+/** Boot/update hook only. Network work is delegated to WorkManager, not a receiver thread. */
 class HeartbeatReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         val app = c.applicationContext
-        Heartbeat.schedule(app)   // book the next one first, so a slow network never breaks the chain
-        LiveService.sync(app)     // starts or stops the instant-commands link after a reboot, update or toggle
-        if (Net.offline(app)) return
-        if (Updater.due(app)) Thread { Updater.backgroundCheck(app) }.start()   // new GitHub release: once a day at most
-        if (!Store.flag(app, "cloud_log", false)) return
-        val pr = goAsync()
-        Thread {
-            try { CloudLog.heartbeat(app) } catch (e: Exception) { } finally { pr.finish() }
-        }.start()
+        Heartbeat.schedule(app)
+        LiveService.sync(app)
     }
 }
 
+/** Durable network-constrained heartbeat; WorkManager persists and reschedules it across reboots. */
 object Heartbeat {
-    private const val ACTION = "com.pickup.app.HEARTBEAT"
+    private const val PERIODIC = "callpilot_heartbeat_periodic"
+    private const val IMMEDIATE = "callpilot_heartbeat_immediate"
 
     fun schedule(c: Context) {
         try {
-            val am = c.getSystemService(AlarmManager::class.java)
-            val pi = PendingIntent.getBroadcast(c, 95, Intent(c, HeartbeatReceiver::class.java).setAction(ACTION),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            // Keep the updater heartbeat alive even when cloud call logging is disabled.
-            if (!Net.offline(c)) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 15 * 60_000L, pi)
-            else am.cancel(pi)
-        } catch (e: Exception) { }
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+            val periodic = PeriodicWorkRequestBuilder<HeartbeatWorker>(15, TimeUnit.MINUTES)
+                .setConstraints(constraints)
+                .build()
+            val work = WorkManager.getInstance(c.applicationContext)
+            work.enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP, periodic)
+            val once = OneTimeWorkRequestBuilder<HeartbeatWorker>()
+                .setConstraints(constraints)
+                .build()
+            work.enqueueUniqueWork(IMMEDIATE, ExistingWorkPolicy.KEEP, once)
+        } catch (e: Exception) {
+            android.util.Log.w("CallPilotHeartbeat", "Unable to schedule background work", e)
+        }
+    }
+}
+
+class HeartbeatWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
+    override fun doWork(): Result {
+        val app = applicationContext
+        if (Net.offline(app)) return Result.success()
+        return try {
+            if (Updater.due(app)) Updater.backgroundCheck(app)
+            if (Store.flag(app, "cloud_log", false)) CloudLog.heartbeat(app)
+            Result.success()
+        } catch (e: Exception) {
+            Store.log(app, "Background sync deferred: ${e.javaClass.simpleName}")
+            Result.retry()
+        }
     }
 }
 

@@ -74,6 +74,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        Heartbeat.schedule(applicationContext)
         try {
             if (!showVaultWelcomeIfNeeded()) enterDashboard()
         } catch (e: Throwable) { showCrash(e) }
