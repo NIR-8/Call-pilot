@@ -103,6 +103,8 @@ class AssistantService : Service() {
         }
         startAt = android.os.SystemClock.elapsedRealtime()
         if (!demo) { watchCall(); startAnswerGestures() }
+        // Start the selected ringtone immediately, before asynchronous TTS initialization.
+        if (customRingtone) startBackingMusic()
         lateinit var createdTts: TextToSpeech
         createdTts = TextToSpeech(this) { status ->
             if (tts === createdTts) onTtsInit(status, createdTts)
@@ -114,7 +116,10 @@ class AssistantService : Service() {
 
     private fun onTtsInit(status: Int, source: TextToSpeech) {
         if (tts !== source || destroyed) return
-        if (status != TextToSpeech.SUCCESS) { stopSelf(); return }
+        if (status != TextToSpeech.SUCCESS) {
+            if (customRingtone) releaseAnnouncementAudioFocus() else stopSelf()
+            return
+        }
         val sp = Store.sp(this)
         source.setAudioAttributes(AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -137,7 +142,7 @@ class AssistantService : Service() {
         tts?.setPitch(1.0f)
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(u: String?) {}
-            override fun onError(u: String?) { h.post { if (tts === source) stopSelf() } }
+            override fun onError(u: String?) { h.post { if (tts === source && !customRingtone) stopSelf() } }
             override fun onDone(u: String?) {
                 h.post {
                     if (tts === source && u == "announcement") {
