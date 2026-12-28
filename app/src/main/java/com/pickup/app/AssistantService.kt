@@ -29,6 +29,8 @@ class AssistantService : Service() {
     private var tts: TextToSpeech? = null
     private var mp: MediaPlayer? = null
     private var backingMusic: MediaPlayer? = null
+    private var customRingtone = false
+    private var ringtoneUri = ""
     private var audioManager: AudioManager? = null
     private var audioFocusRequest: AudioFocusRequest? = null
     private val h = Handler(Looper.getMainLooper())
@@ -77,6 +79,8 @@ class AssistantService : Service() {
         sawRinging = false
         test = i?.getBooleanExtra("test", false) ?: false
         preview = i?.getBooleanExtra("preview", false) ?: false
+        customRingtone = i?.getBooleanExtra("custom_ringtone", false) ?: false
+        ringtoneUri = i?.getStringExtra("ringtone_uri").orEmpty()
         val demo = test || preview
         number = i?.getStringExtra("number") ?: ""
         who = if (preview) "Dad" else if (test) "Test caller" else Notifier.name(this, number)
@@ -99,18 +103,23 @@ class AssistantService : Service() {
         }
         startAt = android.os.SystemClock.elapsedRealtime()
         if (!demo) { watchCall(); startAnswerGestures() }
+        // Start the selected ringtone immediately, before asynchronous TTS initialization.
+        if (customRingtone) startBackingMusic()
         lateinit var createdTts: TextToSpeech
         createdTts = TextToSpeech(this) { status ->
             if (tts === createdTts) onTtsInit(status, createdTts)
         }
         tts = createdTts
-        h.postDelayed({ stopSelfResult(id) }, 60_000)
+        if (!customRingtone) h.postDelayed({ stopSelfResult(id) }, 60_000)
         return START_NOT_STICKY
     }
 
     private fun onTtsInit(status: Int, source: TextToSpeech) {
         if (tts !== source || destroyed) return
-        if (status != TextToSpeech.SUCCESS) { stopSelf(); return }
+        if (status != TextToSpeech.SUCCESS) {
+            if (customRingtone) releaseAnnouncementAudioFocus() else stopSelf()
+            return
+        }
         val sp = Store.sp(this)
         source.setAudioAttributes(AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -133,16 +142,16 @@ class AssistantService : Service() {
         tts?.setPitch(1.0f)
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(u: String?) {}
-            override fun onError(u: String?) { h.post { if (tts === source) stopSelf() } }
+            override fun onError(u: String?) { h.post { if (tts === source && !customRingtone) stopSelf() } }
             override fun onDone(u: String?) {
                 h.post {
                     if (tts === source && u == "announcement") {
                         val keepForGestures = !test && !preview &&
                             (Store.flag(this@AssistantService, "gesture_shake_answer", false) ||
                              Store.flag(this@AssistantService, "gesture_backtap_answer", false))
-                        stopBackingMusic()
+                        if (!customRingtone) stopBackingMusic()
                         releaseAnnouncementAudioFocus()
-                        if (!keepForGestures) stopSelf()
+                        if (!keepForGestures && !customRingtone) stopSelf()
                     }
                 }
             }
@@ -232,7 +241,7 @@ class AssistantService : Service() {
                 .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             m.setDataSource(f.absolutePath)
-            m.setOnCompletionListener { f.delete(); stopBackingMusic(); releaseAnnouncementAudioFocus(); stopSelf() }
+            m.setOnCompletionListener { f.delete(); if (!customRingtone) stopBackingMusic(); releaseAnnouncementAudioFocus(); if (!customRingtone) stopSelf() }
             m.setOnErrorListener { _, _, _ -> f.delete(); stopBackingMusic(); releaseAnnouncementAudioFocus(); speakTts(text); true }
             m.setOnPreparedListener { startBackingMusic(); it.start() }
             m.prepareAsync()
@@ -259,19 +268,20 @@ class AssistantService : Service() {
     }
 
 
-    /** Plays the user's chosen/random imported clip quietly under the spoken caller announcement. */
+    /** Plays the selected imported ringtone continuously until the call ends. */
     private fun startBackingMusic() {
         if (backingMusic != null) return
-        val track = AnnouncementMusic.choose(this) ?: return
+        val uri = ringtoneUri.takeIf { it.isNotBlank() }?.let { android.net.Uri.parse(it) }
+            ?: AnnouncementMusic.choose(this)?.first ?: return
         try {
             val player = MediaPlayer()
             backingMusic = player
             player.setAudioAttributes(AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-            player.setDataSource(this, track.first)
+            player.setDataSource(this, uri)
             player.isLooping = true
-            player.setVolume(0.22f, 0.22f)
+            player.setVolume(1.0f, 1.0f)
             player.setOnPreparedListener { if (!destroyed && !finished) it.start() else stopBackingMusic() }
             player.setOnErrorListener { _, _, _ -> stopBackingMusic(); true }
             player.prepareAsync()
