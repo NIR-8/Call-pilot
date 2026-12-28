@@ -9,6 +9,7 @@ import android.telecom.CallScreeningService
 import android.telecom.PhoneAccountHandle
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
+import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 
 /** On every incoming call: VIP / repeat callers ring through, schedules auto-reply, others are announced with notification actions. */
@@ -168,7 +169,11 @@ class CallScreener : CallScreeningService() {
         // Use the imported track as the sole ringtone only when the user selected one.
         // Without a selection, preserve Android normal ringing.
         val selectedRingtone = AnnouncementMusic.choose(this)
-        val customRingtone = selectedRingtone != null
+        val canWatchCallState = ContextCompat.checkSelfPermission(this, android.Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+        val customRingtone = selectedRingtone != null && canWatchCallState
+        if (selectedRingtone != null && !canWatchCallState) {
+            Store.log(this, "  -> custom ringtone skipped: grant Phone state permission so CallPilot can stop it when the call ends")
+        }
         // Start the caller announcement FIRST. If Android refuses, ring normally instead of leaving the call silent.
         try {
             val svc = Intent(this, AssistantService::class.java)
