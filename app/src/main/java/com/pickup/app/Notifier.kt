@@ -3,6 +3,7 @@ package com.pickup.app
 import android.app.*
 import android.content.*
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
 import android.provider.ContactsContract
@@ -10,7 +11,9 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
 
 object Notifier {
-    const val CH = "pickup_calls"
+    // Use a fresh channel ID: Android locks sound settings after a channel is first created.
+    // The old "pickup_calls" channel may still have a default notification chime enabled.
+    const val CH = "pickup_calls_silent"
     const val NID = 4242
 
     fun hasContactAccess(c: Context) =
@@ -30,8 +33,15 @@ object Notifier {
         return PendingIntent.getBroadcast(c, code, i, flag)
     }
 
-    fun channel(c: Context) = c.getSystemService(NotificationManager::class.java)
-        .createNotificationChannel(NotificationChannel(CH, "Call assistant", NotificationManager.IMPORTANCE_HIGH))
+    fun channel(c: Context) {
+        val channel = NotificationChannel(CH, "Call controls (silent)", NotificationManager.IMPORTANCE_HIGH).apply {
+            setSound(null, null)
+            enableVibration(false)
+            enableLights(false)
+            description = "Silent call controls; CallPilot plays the selected ringtone separately."
+        }
+        c.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+    }
 
     /** When busy mode ends: one notification listing everyone who called meanwhile. */
     fun summary(c: Context) {
@@ -42,7 +52,8 @@ object Notifier {
             val names = l.take(6).joinToString(", ") { name(c, it) } + if (l.size > 6) " +${l.size - 6} more" else ""
             val n = NotificationCompat.Builder(c, CH).setSmallIcon(android.R.drawable.sym_action_call)
                 .setContentTitle("Missed while busy (${l.size})").setContentText(names)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(names)).setAutoCancel(true).build()
+                .setStyle(NotificationCompat.BigTextStyle().bigText(names)).setAutoCancel(true)
+                .setSilent(true).build()
             c.getSystemService(NotificationManager::class.java).notify(4343, n)
         } catch (e: Exception) { }
     }
@@ -124,6 +135,7 @@ object Notifier {
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setOngoing(true)
             .setTimeoutAfter(45_000)
+            .setSilent(true)
             .addAction(0, "Answer", pi(c, "ANSWER", number, 1))
             .addAction(0, "I'll call later", pi(c, "LATER", number, 2))
             .addAction(0, "In a meeting", pi(c, "MEETING", number, 3))
