@@ -101,14 +101,14 @@ class LiveService : Service() {
         while (running) {
             if (!Store.flag(app, "cloud_log", false) || !Store.flag(app, "live_cmds", false) || Net.offline(app)) break
             if (!Net.connected(app)) {   // no signal: do not wake the radio, just look again in a minute
-                try { Thread.sleep(300_000L) } catch (e: InterruptedException) { break }
+                try { Thread.sleep(60_000L) } catch (e: InterruptedException) { break }
                 continue
             }
             val ok = try { CloudLog.fastPoll(app) } catch (e: Exception) { false }
             val recent = System.currentTimeMillis() - Store.sp(app).getLong("cmd_last_t", 0L) < 3 * 60_000L
             val saver = try { app.getSystemService(PowerManager::class.java).isPowerSaveMode } catch (e: Exception) { false }
-            // 15 s for 3 minutes after a command; 5 min idle; 10 min in battery saver; 2 min after errors.
-            val wait = if (!ok) 120_000L else if (saver) 600_000L else if (recent) 15_000L else 300_000L
+            // 15 s for 3 minutes after a website command, then 60 s; 5 min in battery saver; 2 min after an error
+            val wait = if (!ok) 120_000L else if (saver) 300_000L else if (recent) 15_000L else 60_000L
             try { Thread.sleep(wait) } catch (e: InterruptedException) { break }
         }
         running = false
