@@ -66,6 +66,9 @@ class ContactDirectoryActivity : Activity() {
         tab(android.R.drawable.ic_menu_manage,"Profile"){startActivity(Intent(this,MainActivity::class.java).putExtra("show_profile",true));finish()}
         root.addView(dock,LinearLayout.LayoutParams(-1,dp(58)).apply{topMargin=dp(6)})
         setContentView(root)
+        intent.getStringExtra("prefill_phone")?.takeIf { it.isNotBlank() }?.let {
+            showEditor(null, intent.getStringExtra("prefill_name").orEmpty(), it)
+        }
         if(checkSelfPermission(Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED)load()
         else requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS),61)
     }
@@ -74,7 +77,7 @@ class ContactDirectoryActivity : Activity() {
         val actions= arrayOf("Call","Send message","Edit contact","Delete contact")
         android.app.AlertDialog.Builder(this).setTitle(e.name).setItems(actions){_,which->
             when(which){
-                0->if(e.phone.isNotBlank())startActivity(Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",e.phone,null)))
+                0->if(e.phone.isNotBlank())startActivity(Intent(this,DialerActivity::class.java).putExtra("number",e.phone))
                 1->if(e.phone.isNotBlank())startActivity(Intent(this,SmsAppActivity::class.java).putExtra("address",e.phone))
                 2->showEditor(e)
                 3->if(e.id>=0)android.app.AlertDialog.Builder(this).setTitle("Delete contact?").setMessage("This removes the contact from your device address book and may sync to its account.").setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->try{contentResolver.delete(ContactsContract.Contacts.CONTENT_URI,ContactsContract.Contacts._ID+"=?",arrayOf(e.id.toString()));load()}catch(ex:Exception){Toast.makeText(this,"Contact could not be deleted: "+ex.message,Toast.LENGTH_LONG).show()}}.show()
@@ -90,10 +93,10 @@ class ContactDirectoryActivity : Activity() {
     }
 
     /** Add or edit a contact directly in CallPilot; never hand the user to another editor app. */
-    private fun showEditor(entry: Entry?) {
+    private fun showEditor(entry: Entry?, initialName: String = "", initialPhone: String = "") {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
-        val name = EditText(this).apply { hint = "Name"; setSingleLine(true); setText(entry?.name.orEmpty()) }
-        val phone = EditText(this).apply { hint = "Phone number"; setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_PHONE; setText(entry?.phone.orEmpty()) }
+        val name = EditText(this).apply { hint = "Name"; setSingleLine(true); setText(entry?.name ?: initialName) }
+        val phone = EditText(this).apply { hint = "Phone number"; setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_PHONE; setText(entry?.phone ?: initialPhone) }
         box.addView(name)
         box.addView(phone)
         val dialog = android.app.AlertDialog.Builder(this).setTitle(if (entry == null) "New contact" else "Edit contact")
