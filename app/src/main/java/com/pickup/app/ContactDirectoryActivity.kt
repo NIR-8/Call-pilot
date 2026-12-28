@@ -3,6 +3,8 @@ package com.pickup.app
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.ContentProviderOperation
+import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
@@ -35,7 +37,7 @@ class ContactDirectoryActivity : Activity() {
         val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(16),dp(18),dp(12));setBackgroundColor(Color.rgb(242,242,247))}
         val heading=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
         heading.addView(TextView(this).apply{text="Contacts";textSize=28f;setTextColor(ink);setTypeface(null,Typeface.BOLD)},LinearLayout.LayoutParams(0,-2,1f))
-        val add=ImageView(this).apply{setImageResource(android.R.drawable.ic_input_add);imageTintList=android.content.res.ColorStateList.valueOf(Color.WHITE);background=surface(teal,24);setPadding(dp(13),dp(13),dp(13),dp(13));contentDescription="Add contact";isClickable=true;setOnClickListener{startActivity(Intent(Intent.ACTION_INSERT,ContactsContract.Contacts.CONTENT_URI))}}
+        val add=ImageView(this).apply{setImageResource(android.R.drawable.ic_input_add);imageTintList=android.content.res.ColorStateList.valueOf(Color.WHITE);background=surface(teal,24);setPadding(dp(13),dp(13),dp(13),dp(13));contentDescription="Add contact";isClickable=true;setOnClickListener{showEditor(null)}}
         heading.addView(add,LinearLayout.LayoutParams(dp(48),dp(48)))
         root.addView(heading)
         root.addView(TextView(this).apply{text="Your people, one tap away";textSize=12f;setTextColor(muted)},LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(14)})
@@ -75,8 +77,8 @@ class ContactDirectoryActivity : Activity() {
             when(which){
                 0->if(e.phone.isNotBlank())startActivity(Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",e.phone,null)))
                 1->if(e.phone.isNotBlank())startActivity(Intent(this,SmsAppActivity::class.java).putExtra("address",e.phone))
-                2->if(e.id>=0)startActivity(Intent(Intent.ACTION_EDIT,Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_URI,e.id.toString())))
-                3->if(e.id>=0)android.app.AlertDialog.Builder(this).setTitle("Delete contact?").setMessage("This removes the contact from your device address book and may sync to its account.").setNegativeButton("Cancel",null).setPositiveButton("Continue"){_,_->startActivity(Intent(Intent.ACTION_DELETE,Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_URI,e.id.toString())))}.show()
+                2->showEditor(e)
+                3->if(e.id>=0)android.app.AlertDialog.Builder(this).setTitle("Delete contact?").setMessage("This removes the contact from your device address book and may sync to its account.").setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->try{contentResolver.delete(ContactsContract.Contacts.CONTENT_URI,ContactsContract.Contacts._ID+"=?",arrayOf(e.id.toString()));load()}catch(ex:Exception){Toast.makeText(this,"Contact could not be deleted: "+ex.message,Toast.LENGTH_LONG).show()}}.show()
             }
         }.setNegativeButton("Cancel",null).show()
     }
@@ -87,6 +89,81 @@ class ContactDirectoryActivity : Activity() {
             Toast.makeText(this,"Contacts permission is off. Enable it in Android settings to view your address book.",Toast.LENGTH_LONG).show()
         }
     }
+
+    /** Add or edit a contact directly in CallPilot; never hand the user to another editor app. */
+    private fun showEditor(entry: Entry?) {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        val name = EditText(this).apply { hint = "Name"; setSingleLine(true); setText(entry?.name.orEmpty()) }
+        val phone = EditText(this).apply { hint = "Phone number"; setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_PHONE; setText(entry?.phone.orEmpty()) }
+        box.addView(name)
+        box.addView(phone)
+        val dialog = android.app.AlertDialog.Builder(this).setTitle(if (entry == null) "New contact" else "Edit contact")
+            .setView(box).setNegativeButton("Cancel", null).setPositiveButton("Save", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val displayName = name.text.toString().trim()
+                val number = phone.text.toString().trim()
+                if (displayName.isBlank() || number.isBlank()) {
+                    Toast.makeText(this, "Enter both a name and phone number.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                try {
+                    if (entry == null) {
+                        val ops = ArrayList<ContentProviderOperation>()
+                        ops.add(ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
+                            .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
+                            .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null).build())
+                        ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                            .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                            .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE)
+                            .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, displayName).build())
+                        ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                            .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                            .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
+                            .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, number)
+                            .withValue(ContactsContract.CommonDataKinds.Phone.TYPE, ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE).build())
+                        contentResolver.applyBatch(ContactsContract.AUTHORITY, ops)
+                    } else {
+                        val nameValues = ContentValues().apply {
+                            put(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, displayName)
+                        }
+                        contentResolver.update(ContactsContract.Data.CONTENT_URI, nameValues,
+                            ContactsContract.Data.CONTACT_ID+"=? AND "+ContactsContract.Data.MIMETYPE+"=?",
+                            arrayOf(entry.id.toString(), ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE))
+                        val phoneCursor = contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                            arrayOf(ContactsContract.Data._ID), ContactsContract.Data.CONTACT_ID+"=?",
+                            arrayOf(entry.id.toString()), ContactsContract.CommonDataKinds.Phone.IS_PRIMARY+" DESC")
+                        val phoneId = phoneCursor?.use { if (it.moveToFirst()) it.getLong(0) else -1L } ?: -1L
+                        val phoneValues = ContentValues().apply { put(ContactsContract.CommonDataKinds.Phone.NUMBER, number) }
+                        if (phoneId >= 0) contentResolver.update(ContactsContract.Data.CONTENT_URI, phoneValues,
+                            ContactsContract.Data._ID+"=?", arrayOf(phoneId.toString()))
+                        else {
+                            val rawCursor = contentResolver.query(ContactsContract.RawContacts.CONTENT_URI,
+                                arrayOf(ContactsContract.RawContacts._ID), ContactsContract.RawContacts.CONTACT_ID+"=?",
+                                arrayOf(entry.id.toString()), null)
+                            val rawId = rawCursor?.use { if (it.moveToFirst()) it.getLong(0) else -1L } ?: -1L
+                            if (rawId >= 0) {
+                                val values = ContentValues().apply {
+                                    put(ContactsContract.Data.RAW_CONTACT_ID, rawId)
+                                    put(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
+                                    put(ContactsContract.CommonDataKinds.Phone.NUMBER, number)
+                                    put(ContactsContract.CommonDataKinds.Phone.TYPE, ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE)
+                                }
+                                contentResolver.insert(ContactsContract.Data.CONTENT_URI, values)
+                            }
+                        }
+                    }
+                    dialog.dismiss()
+                    load()
+                    Toast.makeText(this, "Contact saved.", Toast.LENGTH_SHORT).show()
+                } catch (ex: Exception) {
+                    Toast.makeText(this, "Contact could not be saved: "+ex.message, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        dialog.show()
+    }
+
     private fun load(){
         val found=mutableListOf<Entry>()
         try{contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,arrayOf(
