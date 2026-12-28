@@ -60,6 +60,16 @@ class DialerActivity : Activity() {
             contentDescription = "Show dial pad"; setOnClickListener { showPad(true) }
         }
         body.addView(fab, FrameLayout.LayoutParams(dp(60), dp(60), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(18), dp(18)) })
+        val historyHeader = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(8)) }
+        historyHeader.addView(label("Recent calls", 18f, Color.rgb(28, 28, 30)).apply {
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        historyHeader.addView(label("Clear", 14f, Color.rgb(0, 122, 255)).apply {
+            setPadding(dp(12), dp(8), dp(4), dp(8)); isClickable = true; isFocusable = true
+            contentDescription = "Clear all call history"
+            setOnClickListener { confirmClearCallHistory() }
+        })
+        root.addView(historyHeader, LinearLayout.LayoutParams(-1, -2))
         root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
         list.setOnScrollListener(object : AbsListView.OnScrollListener {
             override fun onScrollStateChanged(v: AbsListView, s: Int) { if (s == AbsListView.OnScrollListener.SCROLL_STATE_TOUCH_SCROLL) showPad(false) }
@@ -201,8 +211,52 @@ class DialerActivity : Activity() {
             runOnUiThread { recents = calls; contacts = people; filter() }
         }.start()
     }
+    private fun confirmClearCallHistory() {
+        if (checkSelfPermission(Manifest.permission.WRITE_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.WRITE_CALL_LOG), 94)
+            return
+        }
+        AlertDialog.Builder(this).setTitle("Clear call history?")
+            .setMessage("This permanently removes call records from the phone call history. It does not delete contacts or CallPilot activity logs.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Clear") { _, _ -> clearCallHistoryNow() }.show()
+    }
+
+    private fun clearCallHistoryNow() {
+        try {
+            val deleted = contentResolver.delete(CallLog.Calls.CONTENT_URI, null, null)
+            Store.clearHandled(this)
+            Toast.makeText(this, if (deleted > 0) "Call history cleared." else "No call history to clear.", Toast.LENGTH_SHORT).show()
+            load()
+        } catch (e: SecurityException) {
+            Toast.makeText(this, "Android blocked deletion. Set CallPilot as the default Phone app and grant call-log access.", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Could not clear call history: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun deleteCallHistoryEntry(r: Row) {
+        if (checkSelfPermission(Manifest.permission.WRITE_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.WRITE_CALL_LOG), 94)
+            return
+        }
+        AlertDialog.Builder(this).setTitle("Delete call records?")
+            .setMessage("Remove call records for ${r.name}?")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Delete") { _, _ ->
+                try {
+                    val deleted = contentResolver.delete(CallLog.Calls.CONTENT_URI,
+                        "${CallLog.Calls.NUMBER}=?", arrayOf(r.number))
+                    Toast.makeText(this, if (deleted > 0) "Call records deleted." else "No matching records found.", Toast.LENGTH_SHORT).show()
+                    load()
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Could not delete call records: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }.show()
+    }
+
     private fun menu(r: Row) {
-        AlertDialog.Builder(this).setTitle(r.name).setItems(arrayOf("Call", "Call with SIM…", "Message", "Copy number", "Add to contacts", "Set short dial")) { _, w ->
+        AlertDialog.Builder(this).setTitle(r.name).setItems(arrayOf("Call", "Call with SIM…", "Message", "Copy number", "Add to contacts", "Set short dial", "Delete call history")) { _, w ->
             try {
                 when (w) {
                     0 -> call(r.number)
@@ -211,6 +265,7 @@ class DialerActivity : Activity() {
                     3 -> getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("number", r.number))
                     4 -> startActivity(Intent(this, ContactDirectoryActivity::class.java).putExtra("prefill_phone", r.number).putExtra("prefill_name", r.name))
                     5 -> setShortDial(r)
+                    6 -> deleteCallHistoryEntry(r)
                 }
             } catch (e: Exception) { Toast.makeText(this, "No app can do that", Toast.LENGTH_SHORT).show() }
         }.show()
@@ -259,6 +314,7 @@ class DialerActivity : Activity() {
                 pendingCallAccount = null
                 if (granted && n != null) call(n, account)
             }
+            94 -> { if (granted) confirmClearCallHistory() else Toast.makeText(this, "Call history deletion permission was not granted.", Toast.LENGTH_LONG).show() }
             92 -> {
                 val n = pendingSimNumber
                 pendingSimNumber = null

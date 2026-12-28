@@ -29,6 +29,7 @@ class SmsAppActivity : Activity() {
     private var showTrash = false
     private var selectionMode = false
     private val selectedAddresses = linkedSetOf<String>()
+    private var knownContacts = listOf<Pair<String, String>>()
     private var pendingDestination: String? = null
     private var pendingBody: String? = null
     private var pendingDialog: android.app.AlertDialog? = null
@@ -51,6 +52,10 @@ class SmsAppActivity : Activity() {
         // default messaging app remains responsible for carrier delivery, especially MMS.
         if (checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.READ_SMS), REQUEST_READ_SMS)
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 703)
             return
         }
         threadAddress = intent.getStringExtra("address")
@@ -143,10 +148,14 @@ class SmsAppActivity : Activity() {
                         if (selectionMode) {
                             if (!selectedAddresses.add(item.first)) selectedAddresses.remove(item.first)
                             list.invalidateViews()
-                        } else if (!showTrash) { threadAddress = item.first; render() }
+                        } else if (!showTrash) {
+                            if (item.third == "Start a conversation") compose(item.first)
+                            else { threadAddress = item.first; render() }
+                        }
                     }
                     row.setOnLongClickListener {
-                        selectionMode = true; selectedAddresses.add(item.first); render(); true
+                        if (item.third == "Start a conversation") false
+                        else { selectionMode = true; selectedAddresses.add(item.first); render(); true }
                     }
                     return row
                 }
@@ -155,11 +164,23 @@ class SmsAppActivity : Activity() {
             fun filterThreads(query: String) {
                 val q = query.trim().lowercase(Locale.ROOT)
                 visibleRows.clear()
-                visibleRows.addAll(if (q.isBlank()) rows else rows.filter {
-                    it.first.lowercase(Locale.ROOT).contains(q) ||
-                        it.second.lowercase(Locale.ROOT).contains(q) ||
-                        it.third.lowercase(Locale.ROOT).contains(q)
-                })
+                if (q.isBlank()) {
+                    visibleRows.addAll(rows)
+                } else {
+                    visibleRows.addAll(rows.filter {
+                        it.first.lowercase(Locale.ROOT).contains(q) ||
+                            it.second.lowercase(Locale.ROOT).contains(q) ||
+                            it.third.lowercase(Locale.ROOT).contains(q)
+                    })
+                    val existing = rows.map { numberKeyForSearch(it.first) }.toSet()
+                    knownContacts.asSequence()
+                        .filter { (address, name) ->
+                            numberKeyForSearch(address) !in existing &&
+                                (name.lowercase(Locale.ROOT).contains(q) || address.lowercase(Locale.ROOT).contains(q))
+                        }
+                        .take(40)
+                        .forEach { (address, name) -> visibleRows.add(Triple(address, name, "Start a conversation")) }
+                }
                 adapter.notifyDataSetChanged()
             }
             if (!showTrash && !selectionMode) search.addTextChangedListener(object : android.text.TextWatcher {
@@ -252,9 +273,12 @@ class SmsAppActivity : Activity() {
         val trashed = trashMap().keys
         return loadThreads(includeTrashed = true).filter { it.first in trashed }
     }
+    private fun numberKeyForSearch(value: String) = value.filter { it.isDigit() }.takeLast(10)
+
     private fun loadThreads(includeTrashed: Boolean = false): List<Triple<String,String,String>> {
         fun numberKey(value: String) = value.filter { it.isDigit() }.takeLast(10)
         val names = HashMap<String, String>()
+        val contacts = linkedMapOf<String, String>()
         try {
             contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                 arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
@@ -264,10 +288,15 @@ class SmsAppActivity : Activity() {
                 while (c.moveToNext()) {
                     val key = numberKey(c.getString(pi).orEmpty())
                     val name = c.getString(ni).orEmpty().trim()
-                    if (key.isNotBlank() && name.isNotBlank() && !names.containsKey(key)) names[key] = name
+                    val address = c.getString(pi).orEmpty().trim()
+                    if (key.isNotBlank() && name.isNotBlank()) {
+                        if (!names.containsKey(key)) names[key] = name
+                        if (address.isNotBlank()) contacts.putIfAbsent(address, name)
+                    }
                 }
             }
         } catch (_: SecurityException) { /* Number search still works without Contacts permission. */ }
+        knownContacts = contacts.map { it.key to it.value }
         val map = linkedMapOf<String, String>()
         try {
             contentResolver.query(Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY),
@@ -310,14 +339,27 @@ class SmsAppActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQUEST_READ_SMS) {
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-                threadAddress = intent.getStringExtra("address")
-                    ?: intent.data?.schemeSpecificPart?.substringBefore("?")
-                render()
+                if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 703)
+                } else {
+                    threadAddress = intent.getStringExtra("address")
+                        ?: intent.data?.schemeSpecificPart?.substringBefore("?")
+                    render()
+                }
             }
             else {
                 Toast.makeText(this, "Allow SMS access to view the CallPilot inbox. Your default Messages app still receives MMS.", Toast.LENGTH_LONG).show()
                 finish()
             }
+            return
+        }
+        if (requestCode == 703) {
+            threadAddress = intent.getStringExtra("address")
+                ?: intent.data?.schemeSpecificPart?.substringBefore("?")
+            if (grantResults.firstOrNull() != PackageManager.PERMISSION_GRANTED) {
+                Toast.makeText(this, "Contact names and contact search need Contacts permission. Number and message search remain available.", Toast.LENGTH_LONG).show()
+            }
+            render()
             return
         }
         if (requestCode == 93) {
