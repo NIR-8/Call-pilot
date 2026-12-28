@@ -23,6 +23,7 @@ import java.util.Date
 
 /** First-party SMS inbox and conversation view. Available fully after the user grants the SMS role. */
 class SmsAppActivity : Activity() {
+    companion object { private const val REQUEST_SMS_ROLE = 701 }
     private var threadAddress: String? = null
     private var pendingDestination: String? = null
     private var pendingBody: String? = null
@@ -44,18 +45,36 @@ class SmsAppActivity : Activity() {
         super.onCreate(state)
         val smsRole = getSystemService(RoleManager::class.java)
         if (!smsRole.isRoleHeld(RoleManager.ROLE_SMS)) {
-            // Do not take the SMS role while MMS is unsupported. Hand reading/replying
-            // to the system Messages app, which remains the default and receives MMS.
-            val systemMessages = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING)
-            if (systemMessages.resolveActivity(packageManager) != null) startActivity(systemMessages)
-            else Toast.makeText(this, "Open your system Messages app to read and reply until MMS support is available.", Toast.LENGTH_LONG).show()
-            finish()
+            // CallPilot is SMS-only; MMS is not a product requirement. Request the
+            // Android default SMS role so this in-app inbox can own SMS handling.
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q && smsRole.isRoleAvailable(RoleManager.ROLE_SMS)) {
+                startActivityForResult(smsRole.createRequestRoleIntent(RoleManager.ROLE_SMS), REQUEST_SMS_ROLE)
+            } else {
+                Toast.makeText(this, "This Android version cannot grant CallPilot the SMS role.", Toast.LENGTH_LONG).show()
+                finish()
+            }
             return
         }
         threadAddress = intent.getStringExtra("address")
             ?: intent.data?.schemeSpecificPart?.substringBefore("?")
         render()
     }
+    @Deprecated("Deprecated in Android API; retained for broad device compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_SMS_ROLE) {
+            val manager = getSystemService(RoleManager::class.java)
+            if (manager.isRoleHeld(RoleManager.ROLE_SMS)) {
+                threadAddress = intent.getStringExtra("address")
+                    ?: intent.data?.schemeSpecificPart?.substringBefore("?")
+                render()
+            } else {
+                Toast.makeText(this, "CallPilot needs the default SMS role to manage your SMS inbox.", Toast.LENGTH_LONG).show()
+                finish()
+            }
+        }
+    }
+
     private fun render() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
