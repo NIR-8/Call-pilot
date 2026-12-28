@@ -33,6 +33,8 @@ class SmsAppActivity : Activity() {
     private lateinit var root: LinearLayout
     private var selectingThreads = false
     private val selectedThreads = linkedSetOf<String>()
+    private var selectingMessages = false
+    private val selectedMessagePositions = linkedSetOf<Int>()
     private val recycleBinKey = "sms_recycle_bin"
     private fun dp(v: Int) = (v * resources.displayMetrics.density + .5f).toInt()
     private val ink = Color.rgb(28, 28, 30)
@@ -97,8 +99,23 @@ class SmsAppActivity : Activity() {
             textSize = 26f; setTextColor(ink); setTypeface(null, Typeface.BOLD)
         }, LinearLayout.LayoutParams(0, -2, 1f))
         if (threadAddress != null) {
-            header.addView(button("Back") { threadAddress = null; selectingThreads = false; render() })
-            header.addView(button("Delete") { moveThreadsToBin(listOf(threadAddress!!)) })
+            header.addView(button("Back") { threadAddress = null; selectingThreads = false; selectingMessages = false; selectedMessagePositions.clear(); render() })
+            header.addView(button(if (selectingMessages) "Cancel" else "Select") {
+                selectingMessages = !selectingMessages
+                selectedMessagePositions.clear()
+                render()
+            })
+            if (selectingMessages) {
+                header.addView(button("All") {
+                    selectedMessagePositions.clear()
+                    selectedMessagePositions.addAll(loadMessages(threadAddress!!).indices)
+                    render()
+                })
+                header.addView(button("Delete (" + selectedMessagePositions.size + ")") {
+                    moveSelectedMessagesToBin(threadAddress!!, selectedMessagePositions.toSet())
+                })
+            }
+            header.addView(button("Delete all") { moveThreadsToBin(listOf(threadAddress!!)) })
         } else {
             header.addView(button(if (selectingThreads) "Cancel" else "Select") {
                 selectingThreads = !selectingThreads
@@ -200,9 +217,24 @@ class SmsAppActivity : Activity() {
                         maxWidth = (resources.displayMetrics.widthPixels * .78f).toInt()
                         background = surface(if (outgoing) teal else Color.WHITE, 16)
                     }
+                    if (selectingMessages) {
+                        wrap.addView(CheckBox(this@SmsAppActivity).apply {
+                            isChecked = selectedMessagePositions.contains(position)
+                            buttonTintList = android.content.res.ColorStateList.valueOf(teal)
+                            setOnClickListener { toggleMessagePosition(position) }
+                        })
+                    }
                     wrap.addView(bubble, ViewGroup.LayoutParams(-2, -2))
                     return wrap
                 }
+            }
+            list.setOnItemClickListener { _, _, position, _ ->
+                if (selectingMessages) toggleMessagePosition(position)
+            }
+            list.setOnItemLongClickListener { _, _, position, _ ->
+                if (!selectingMessages) selectingMessages = true
+                toggleMessagePosition(position)
+                true
             }
             if (rows.isNotEmpty()) list.setSelection(rows.size - 1)
             root.addView(button("Reply   ↗") { compose(threadAddress) }, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(10) })
@@ -222,6 +254,60 @@ class SmsAppActivity : Activity() {
         tab(android.R.drawable.ic_menu_manage,"Profile") { startActivity(Intent(this,MainActivity::class.java).putExtra("show_profile",true)); finish() }
         root.addView(dock,LinearLayout.LayoutParams(-1,dp(58)).apply{topMargin=dp(6)})
         setContentView(root)
+    }
+
+
+    private fun toggleMessagePosition(position: Int) {
+        if (!selectedMessagePositions.add(position)) selectedMessagePositions.remove(position)
+        render()
+    }
+
+    private fun moveSelectedMessagesToBin(address: String, positions: Set<Int>) {
+        if (positions.isEmpty()) {
+            Toast.makeText(this, "Select at least one message.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(this).setTitle("Move selected messages to recycle bin?")
+            .setMessage("Selected messages are kept for 30 days and can be restored before they expire.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Move") { _, _ ->
+                val existing = try { JSONArray(Store.sp(this).getString(recycleBinKey, "[]") ?: "[]") }
+                    catch (_: Exception) { JSONArray() }
+                val ids = mutableListOf<Long>()
+                val deletedAt = System.currentTimeMillis()
+                try {
+                    contentResolver.query(Telephony.Sms.CONTENT_URI,
+                        arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY,
+                            Telephony.Sms.DATE, Telephony.Sms.TYPE, Telephony.Sms.READ),
+                        Telephony.Sms.ADDRESS + "=?", arrayOf(address), Telephony.Sms.DATE + " ASC")?.use { cursor ->
+                        var index = 0
+                        while (cursor.moveToNext()) {
+                            if (positions.contains(index)) {
+                                ids.add(cursor.getLong(0))
+                                existing.put(JSONObject().put("address", cursor.getString(1).orEmpty())
+                                    .put("body", cursor.getString(2).orEmpty()).put("date", cursor.getLong(3))
+                                    .put("type", cursor.getInt(4)).put("read", cursor.getInt(5))
+                                    .put("deletedAt", deletedAt))
+                            }
+                            index++
+                        }
+                    }
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Messages could not be archived: " + e.message, Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                Store.sp(this).edit().putString(recycleBinKey, existing.toString()).apply()
+                var removed = 0
+                ids.forEach { id ->
+                    try {
+                        if (contentResolver.delete(Telephony.Sms.CONTENT_URI, Telephony.Sms._ID + "=?", arrayOf(id.toString())) > 0) removed++
+                    } catch (_: Exception) { }
+                }
+                selectingMessages = false
+                selectedMessagePositions.clear()
+                render()
+                Toast.makeText(this, removed.toString() + " messages moved to recycle bin.", Toast.LENGTH_LONG).show()
+            }.show()
     }
 
     private fun toggleThread(address: String) {
