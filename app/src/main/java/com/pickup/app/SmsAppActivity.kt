@@ -203,7 +203,11 @@ class SmsAppActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQUEST_READ_SMS) {
-            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) render()
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                threadAddress = intent.getStringExtra("address")
+                    ?: intent.data?.schemeSpecificPart?.substringBefore("?")
+                render()
+            }
             else {
                 Toast.makeText(this, "Allow SMS access to view the CallPilot inbox. Your default Messages app still receives MMS.", Toast.LENGTH_LONG).show()
                 finish()
@@ -230,7 +234,7 @@ class SmsAppActivity : Activity() {
             else manager.sendTextMessage(dest, null, text, null, null)
             val values = ContentValues().apply { put(Telephony.Sms.ADDRESS,dest); put(Telephony.Sms.BODY,text); put(Telephony.Sms.DATE,System.currentTimeMillis()); put(Telephony.Sms.TYPE,Telephony.Sms.MESSAGE_TYPE_SENT); put(Telephony.Sms.READ,1) }
             // Non-default SMS apps can send via SmsManager but may not write the system Sent provider.
-            try { contentResolver.insert(Telephony.Sms.Sent.CONTENT_URI, values) } catch (_: SecurityException) { }
+            try { contentResolver.insert(Telephony.Sms.Sent.CONTENT_URI, values) } catch (_: Exception) { }
             CloudLog.recordOutgoingSms(this, dest, text, System.currentTimeMillis())
             dialog.dismiss(); threadAddress = dest; render()
         } catch (e: Exception) { Toast.makeText(this, "Message could not be sent: ${e.message}", Toast.LENGTH_LONG).show() }
