@@ -142,7 +142,7 @@ class SmsAppActivity : Activity() {
                     row.setOnClickListener {
                         if (selectionMode) {
                             if (!selectedAddresses.add(item.first)) selectedAddresses.remove(item.first)
-                            list.adapter?.notifyDataSetChanged()
+                            list.invalidateViews()
                         } else if (!showTrash) { threadAddress = item.first; render() }
                     }
                     row.setOnLongClickListener {
