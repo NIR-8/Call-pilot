@@ -26,6 +26,9 @@ import java.util.Locale
 class SmsAppActivity : Activity() {
     companion object { private const val REQUEST_READ_SMS = 702 }
     private var threadAddress: String? = null
+    private var showTrash = false
+    private var selectionMode = false
+    private val selectedAddresses = linkedSetOf<String>()
     private var pendingDestination: String? = null
     private var pendingBody: String? = null
     private var pendingDialog: android.app.AlertDialog? = null
@@ -69,7 +72,17 @@ class SmsAppActivity : Activity() {
             text = if (threadAddress == null) "Messages" else threadAddress
             textSize = 26f; setTextColor(ink); setTypeface(null, Typeface.BOLD)
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        if (threadAddress != null) header.addView(button("Back") { threadAddress = null; render() })
+        if (threadAddress != null) {
+            header.addView(button("Back") { threadAddress = null; render() })
+        } else if (selectionMode) {
+            header.addView(button(if (showTrash) "Restore " + selectedAddresses.size else "Move to Trash " + selectedAddresses.size) {
+                if (showTrash) restoreSelected() else moveSelectedToTrash()
+            })
+            header.addView(button("Cancel") { selectionMode = false; selectedAddresses.clear(); render() })
+        } else {
+            header.addView(button(if (showTrash) "Inbox" else "Trash") { showTrash = !showTrash; render() })
+            if (!showTrash) header.addView(button("Select") { selectionMode = true; render() })
+        }
         root.addView(header, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
         if (threadAddress == null) {
             val search = EditText(this).apply {
@@ -78,11 +91,17 @@ class SmsAppActivity : Activity() {
                 setPadding(dp(14), dp(8), dp(14), dp(8))
                 background = surface(Color.WHITE, 13, Color.rgb(229, 229, 234))
             }
-            root.addView(search, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
-            root.addView(button("＋   New message") { compose() }, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(10) })
+            if (showTrash) root.addView(TextView(this).apply {
+                text = "Recycle bin • 30-day hold. Items are hidden only inside CallPilot; Android's default Messages app retains the original SMS."
+                textSize = 12f; setTextColor(muted); setPadding(dp(4), 0, dp(4), dp(8))
+            })
+            if (!showTrash && !selectionMode) {
+                root.addView(search, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
+                root.addView(button("＋   New message") { compose() }, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(10) })
+            }
             val list = ListView(this).apply { divider = null; dividerHeight = dp(8); setSelector(android.R.color.transparent) }
             root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
-            val rows = loadThreads()
+            val rows = if (showTrash) loadTrashThreads() else loadThreads()
             val visibleRows = rows.toMutableList()
             val adapter = object : android.widget.BaseAdapter() {
                 override fun getCount() = visibleRows.size
@@ -100,6 +119,9 @@ class SmsAppActivity : Activity() {
                         setTypeface(typeface, Typeface.BOLD); background = surface(Color.rgb(224, 244, 240), 24)
                     }
                     row.addView(avatar, LinearLayout.LayoutParams(dp(44), dp(44)))
+                    if (selectionMode) row.addView(CheckBox(this@SmsAppActivity).apply {
+                        isClickable = false; isFocusable = false; isChecked = item.first in selectedAddresses
+                    })
                     val info = LinearLayout(this@SmsAppActivity).apply {
                         orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0)
                     }
@@ -111,7 +133,16 @@ class SmsAppActivity : Activity() {
                         ellipsize = android.text.TextUtils.TruncateAt.END
                     })
                     row.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
-                    row.addView(TextView(this@SmsAppActivity).apply { text = "›"; textSize = 24f; setTextColor(teal) })
+                    row.addView(TextView(this@SmsAppActivity).apply { text = if (selectionMode) "" else "›"; textSize = 24f; setTextColor(teal) })
+                    row.setOnClickListener {
+                        if (selectionMode) {
+                            if (!selectedAddresses.add(item.first)) selectedAddresses.remove(item.first)
+                            adapter.notifyDataSetChanged()
+                        } else if (!showTrash) { threadAddress = item.first; render() }
+                    }
+                    row.setOnLongClickListener {
+                        selectionMode = true; selectedAddresses.add(item.first); render(); true
+                    }
                     return row
                 }
             }
@@ -126,12 +157,11 @@ class SmsAppActivity : Activity() {
                 })
                 adapter.notifyDataSetChanged()
             }
-            search.addTextChangedListener(object : android.text.TextWatcher {
+            if (!showTrash && !selectionMode) search.addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { filterThreads(s?.toString().orEmpty()) }
                 override fun afterTextChanged(s: android.text.Editable?) {}
             })
-            list.setOnItemClickListener { _, _, position, _ -> threadAddress = visibleRows[position].first; render() }
         } else {
             val list = ListView(this).apply { divider = null; dividerHeight = dp(8); setSelector(android.R.color.transparent) }
             root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -179,7 +209,45 @@ class SmsAppActivity : Activity() {
         root.addView(dock,LinearLayout.LayoutParams(-1,dp(58)).apply{topMargin=dp(6)})
         setContentView(root)
     }
-    private fun loadThreads(): List<Triple<String,String,String>> {
+    private fun trashMap(): LinkedHashMap<String, Long> {
+        val now = System.currentTimeMillis()
+        val prefs = getSharedPreferences("callpilot_messages", MODE_PRIVATE)
+        val raw = prefs.getString("trash", "").orEmpty()
+        val result = linkedMapOf<String, Long>()
+        raw.lineSequence().forEach { line ->
+            val split = line.split("|", limit = 2)
+            if (split.size == 2) {
+                val stamp = split[0].toLongOrNull() ?: 0L
+                val address = android.net.Uri.decode(split[1])
+                if (address.isNotBlank() && now - stamp in 0..(30L * 24 * 60 * 60 * 1000)) result[address] = stamp
+            }
+        }
+        val cleaned = result.entries.joinToString("\n") { "${it.value}|${android.net.Uri.encode(it.key)}" }
+        if (cleaned != raw) prefs.edit().putString("trash", cleaned).apply()
+        return result
+    }
+    private fun saveTrash(map: Map<String, Long>) {
+        val raw = map.entries.joinToString("\n") { "${it.value}|${android.net.Uri.encode(it.key)}" }
+        getSharedPreferences("callpilot_messages", MODE_PRIVATE).edit().putString("trash", raw).apply()
+    }
+    private fun moveSelectedToTrash() {
+        if (selectedAddresses.isEmpty()) return
+        val map = trashMap()
+        selectedAddresses.forEach { map[it] = System.currentTimeMillis() }
+        saveTrash(map)
+        selectedAddresses.clear(); selectionMode = false; showTrash = true; render()
+    }
+    private fun restoreSelected() {
+        val map = trashMap()
+        selectedAddresses.forEach { map.remove(it) }
+        saveTrash(map)
+        selectedAddresses.clear(); selectionMode = false; render()
+    }
+    private fun loadTrashThreads(): List<Triple<String, String, String>> {
+        val trashed = trashMap().keys
+        return loadThreads(includeTrashed = true).filter { it.first in trashed }
+    }
+    private fun loadThreads(includeTrashed: Boolean = false): List<Triple<String,String,String>> {
         fun numberKey(value: String) = value.filter { it.isDigit() }.takeLast(10)
         val names = HashMap<String, String>()
         try {
@@ -206,7 +274,8 @@ class SmsAppActivity : Activity() {
                 }
             }
         } catch (_: SecurityException) { Toast.makeText(this, "SMS access is not available.", Toast.LENGTH_LONG).show() }
-        return map.map { (address, preview) -> Triple(address, names[numberKey(address)] ?: address, preview) }
+        val trashed = if (includeTrashed) emptySet() else trashMap().keys
+        return map.filterKeys { it !in trashed }.map { (address, preview) -> Triple(address, names[numberKey(address)] ?: address, preview) }
     }
     private fun loadMessages(address: String): List<Triple<String,Long,Int>> {
         val out= mutableListOf<Triple<String,Long,Int>>()
