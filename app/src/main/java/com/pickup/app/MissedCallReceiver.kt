@@ -96,9 +96,16 @@ class MissedCallReceiver : BroadcastReceiver() {
                     else "Sorry, I missed your call. I'll get back to you as soon as I can."
                     Store.text(context, key, fallback)
                 }
+                // Share a per-number 10-minute cooldown with scheduled auto-replies.
+                if (!Store.shouldTextAutoReply(context, number)) {
+                    Store.addHandled(context, number, if (silent) "Missed call (silent/vibrate): reply cooldown" else "Missed call: reply cooldown")
+                    Store.log(context, "Missed-call auto-reply skipped: this number received an automatic reply within 10 minutes")
+                    return@Thread
+                }
                 // Do not claim a reply was queued when Android rejected SMS submission.
                 val submitted = Actions.sms(context, number, message)
                 if (!submitted) {
+                    Store.clearAutoReplyCooldown(context, number)
                     Store.addHandled(context, number, if (silent) "Missed call (silent/vibrate): SMS submission failed" else "Missed call: SMS submission failed")
                     Store.log(context, "Missed-call auto-reply was not submitted; check SMS permission, SIM availability and SMS settings")
                     return@Thread

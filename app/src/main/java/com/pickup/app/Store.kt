@@ -139,19 +139,29 @@ object Store {
 
     /** Mark a call already handled by CallScreeningService so the call-log fallback cannot send a second SMS. */
     fun markScreened(c: Context, number: String) {
+        val p = sp(c)
         val k = key(number)
-        if (k.isNotEmpty()) sp(c).edit().putString("miss_screened_key", k)
-            .putLong("miss_screened_at", System.currentTimeMillis()).apply()
+        if (k.isNotEmpty()) {
+            val now = System.currentTimeMillis()
+            val pendingNumber = p.getString("miss_pending_number", "").orEmpty()
+            val pendingSince = p.getLong("miss_pending_since", 0L)
+            val callSince = if (key(pendingNumber) == k && pendingSince > 0L) pendingSince else now
+            p.edit().putString("miss_screened_key", k)
+                .putLong("miss_screened_since", callSince)
+                .putLong("miss_screened_at", now).apply()
+        }
     }
 
     fun wasScreened(c: Context, number: String, since: Long): Boolean {
         val p = sp(c)
-        val at = p.getLong("miss_screened_at", 0L)
+        val markedAt = p.getLong("miss_screened_at", 0L)
+        val screenedSince = p.getLong("miss_screened_since", markedAt)
         val k = key(number)
         val now = System.currentTimeMillis()
         val match = k.isNotEmpty() && p.getString("miss_screened_key", "") == k &&
-            at >= since - 15_000L && at <= now + 5_000L && now - at <= 3 * 60_000L
-        if (match) p.edit().remove("miss_screened_key").remove("miss_screened_at").apply()
+            screenedSince >= since - 15_000L && screenedSince <= since + 15_000L &&
+            markedAt <= now + 5_000L && now - markedAt <= 3 * 60_000L
+        if (match) p.edit().remove("miss_screened_key").remove("miss_screened_since").remove("miss_screened_at").apply()
         return match
     }
 
@@ -311,6 +321,37 @@ object Store {
         sp(c).edit().putString("busy_texted", (e + (k to now)).takeLast(20).joinToString(",") { "${it.first}:${it.second}" }).apply()
         return true
     }
+    /** One automatic schedule/missed-call SMS per number per 10 minutes. Reserve before sending; clear the reservation if Android rejects submission. */
+    fun shouldTextAutoReply(c: Context, number: String): Boolean {
+        val k = key(number)
+        if (k.isEmpty()) return true
+        synchronized(this) {
+            val now = System.currentTimeMillis()
+            val entries = (sp(c).getString("auto_reply_texted", "") ?: "").split(",")
+                .filter { it.contains(":") }
+                .map { it.substringBefore(":") to (it.substringAfter(":").toLongOrNull() ?: 0L) }
+                .filter { now - it.second in 0..600_000L }
+            if (entries.any { it.first == k }) return false
+            sp(c).edit().putString("auto_reply_texted",
+                (entries + (k to now)).takeLast(30).joinToString(",") { "${it.first}:${it.second}" }).apply()
+            return true
+        }
+    }
+
+    fun clearAutoReplyCooldown(c: Context, number: String) {
+        val k = key(number)
+        if (k.isEmpty()) return
+        synchronized(this) {
+            val now = System.currentTimeMillis()
+            val entries = (sp(c).getString("auto_reply_texted", "") ?: "").split(",")
+                .filter { it.contains(":") }
+                .map { it.substringBefore(":") to (it.substringAfter(":").toLongOrNull() ?: 0L) }
+                .filter { now - it.second in 0..600_000L && it.first != k }
+            sp(c).edit().putString("auto_reply_texted",
+                entries.joinToString(",") { "${it.first}:${it.second}" }).apply()
+        }
+    }
+
     /** Calls the app dealt with. Shown in the app with a Call button, because the phone's own call log may not show them. */
     fun addHandled(c: Context, number: String, what: String) {
         val clean = what.replace("|", "/").replace("\n", " ")
