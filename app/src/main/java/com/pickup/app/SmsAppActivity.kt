@@ -105,11 +105,16 @@ class SmsAppActivity : Activity() {
                 selectedThreads.clear()
                 render()
             })
-            if (selectingThreads) header.addView(button("All") {
-                selectedThreads.clear()
-                selectedThreads.addAll(loadThreads().map { it.first })
-                render()
-            })
+            if (selectingThreads) {
+                header.addView(button("All") {
+                    selectedThreads.clear()
+                    selectedThreads.addAll(loadThreads().map { it.first })
+                    render()
+                })
+                header.addView(button("Delete (" + selectedThreads.size + ")") {
+                    moveThreadsToBin(selectedThreads.toList())
+                })
+            }
             header.addView(button("Delete all") { moveThreadsToBin(loadThreads().map { it.first }) })
         }
         header.addView(button("Bin") { showRecycleBin() })
