@@ -78,6 +78,11 @@ class SmsAppActivity : Activity() {
             header.addView(button(if (showTrash) "Restore " + selectedAddresses.size else "Move to Trash " + selectedAddresses.size) {
                 if (showTrash) restoreSelected() else moveSelectedToTrash()
             })
+            header.addView(button("All") {
+                selectedAddresses.clear()
+                selectedAddresses.addAll((if (showTrash) loadTrashThreads() else loadThreads()).map { it.first })
+                render()
+            })
             header.addView(button("Cancel") { selectionMode = false; selectedAddresses.clear(); render() })
         } else {
             header.addView(button(if (showTrash) "Inbox" else "Trash") { showTrash = !showTrash; render() })
@@ -137,7 +142,7 @@ class SmsAppActivity : Activity() {
                     row.setOnClickListener {
                         if (selectionMode) {
                             if (!selectedAddresses.add(item.first)) selectedAddresses.remove(item.first)
-                            adapter.notifyDataSetChanged()
+                            list.adapter?.notifyDataSetChanged()
                         } else if (!showTrash) { threadAddress = item.first; render() }
                     }
                     row.setOnLongClickListener {
