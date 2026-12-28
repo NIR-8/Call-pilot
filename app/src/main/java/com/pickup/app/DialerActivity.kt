@@ -92,6 +92,7 @@ class DialerActivity : Activity() {
                     setPadding(dp(3), dp(2), dp(3), dp(2))
                     setOnClickListener { press(this, c) }
                     if (c == '0') setOnLongClickListener { number.text.insert(number.selectionStart.coerceAtLeast(0), "+"); true }
+                    else if (c in '2'..'9') setOnLongClickListener { useShortDial(c); true }
                 }
                 key.addView(TextView(this).apply { text = c.toString(); textSize = 20f; gravity = Gravity.CENTER; setTextColor(Color.rgb(28,28,30)); includeFontPadding = false })
                 key.addView(TextView(this).apply { text = letters[c] ?: ""; textSize = 9f; gravity = Gravity.CENTER; setTextColor(Color.rgb(110,110,115)); includeFontPadding = false; maxLines = 1 })
@@ -197,18 +198,48 @@ class DialerActivity : Activity() {
         }.start()
     }
     private fun menu(r: Row) {
-        AlertDialog.Builder(this).setTitle(r.name).setItems(arrayOf("Call", "Call with SIM…", "Message", "Copy number", "Add to contacts")) { _, w ->
+        AlertDialog.Builder(this).setTitle(r.name).setItems(arrayOf("Call", "Call with SIM…", "Message", "Copy number", "Add to contacts", "Set short dial")) { _, w ->
             try {
                 when (w) {
                     0 -> call(r.number)
                     1 -> chooseSim(r.number)
                     2 -> startActivity(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", r.number, null)))
                     3 -> getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("number", r.number))
-                    4 -> startActivity(Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI).putExtra(ContactsContract.Intents.Insert.PHONE, r.number))
+                    4 -> startActivity(Intent(this, ContactDirectoryActivity::class.java).putExtra("prefill_phone", r.number).putExtra("prefill_name", r.name))
+                    5 -> setShortDial(r)
                 }
             } catch (e: Exception) { Toast.makeText(this, "No app can do that", Toast.LENGTH_SHORT).show() }
         }.show()
     }
+
+    private fun setShortDial(row: Row) {
+        val choices = (2..9).map { it.toString() }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Assign short dial")
+            .setItems(choices) { _, index ->
+                val digit = choices[index]
+                Store.sp(this).edit().putString("short_dial_$digit", row.number).apply()
+                Toast.makeText(this, "Short dial $digit saved for ${row.name}. Long-press $digit to call.", Toast.LENGTH_LONG).show()
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun useShortDial(digit: Char): Boolean {
+        val assigned = Store.sp(this).getString("short_dial_$digit", null)
+        if (!assigned.isNullOrBlank()) {
+            call(assigned)
+            return true
+        }
+        val current = number.text.toString().trim()
+        if (current.isNotBlank() && current.any { it.isDigit() }) {
+            Store.sp(this).edit().putString("short_dial_$digit", current).apply()
+            Toast.makeText(this, "Short dial $digit saved. Long-press $digit to call.", Toast.LENGTH_LONG).show()
+            return true
+        }
+        AlertDialog.Builder(this).setTitle("Short dial $digit is empty")
+            .setMessage("Choose a recent caller and use Set short dial, or enter a number first.")
+            .setPositiveButton("OK", null).show()
+        return true
+    }
+
     private var pendingSimNumber: String? = null
     private var pendingCallNumber: String? = null
     private var pendingCallAccount: android.telecom.PhoneAccountHandle? = null
