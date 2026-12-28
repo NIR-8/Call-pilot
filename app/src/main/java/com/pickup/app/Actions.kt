@@ -30,6 +30,7 @@ object Actions {
     fun run(c: Context, action: String, number: String, text: String? = null, minutes: Int? = null) {
         val tm = c.getSystemService(TelecomManager::class.java)
         val who = Notifier.name(c, number)
+        var smsFailed = false
         try {
             when (action) {
                 "ANSWER" -> { tm.acceptRingingCall(); Store.log(c, "$who: answered") }
@@ -40,13 +41,34 @@ object Actions {
                 "LATER" -> {
                     val m = minutes ?: 60
                     val msg = text ?: if (minutes != null) Strings.callback(c, m) else Store.text(c, "msg_later", Strings.later(c))
-                    sms(c, number, msg); tm.endCall(); remind(c, number, m)
-                    Store.log(c, "$who: texted, reminder in ${human(m)}")
+                    smsFailed = !sms(c, number, msg)
+                    if (!smsFailed) {
+                        tm.endCall()
+                        remind(c, number, m)
+                        Store.log(c, "$who: reply submitted, reminder in ${human(m)}")
+                    }
                 }
-                "MEETING" -> { sms(c, number, text ?: Store.text(c, "msg_meeting", Strings.meeting(c))); tm.endCall(); Store.log(c, "$who: texted (meeting)") }
-                "DRIVING" -> { sms(c, number, text ?: Store.text(c, "msg_driving", Strings.driving(c))); tm.endCall(); Store.log(c, "$who: texted (driving)") }
-                "ASK" -> { sms(c, number, text ?: Strings.ask(c)); tm.endCall(); Store.log(c, "$who: asked who/why") }
-                "CUSTOM" -> if (!text.isNullOrBlank()) { sms(c, number, text); tm.endCall(); Store.log(c, "$who: texted custom reply") }
+                "MEETING" -> {
+                    smsFailed = !sms(c, number, text ?: Store.text(c, "msg_meeting", Strings.meeting(c)))
+                    if (!smsFailed) { tm.endCall(); Store.log(c, "$who: texted (meeting)") }
+                }
+                "DRIVING" -> {
+                    smsFailed = !sms(c, number, text ?: Store.text(c, "msg_driving", Strings.driving(c)))
+                    if (!smsFailed) { tm.endCall(); Store.log(c, "$who: texted (driving)") }
+                }
+                "ASK" -> {
+                    smsFailed = !sms(c, number, text ?: Strings.ask(c))
+                    if (!smsFailed) { tm.endCall(); Store.log(c, "$who: asked who/why") }
+                }
+                "CUSTOM" -> if (!text.isNullOrBlank()) {
+                    smsFailed = !sms(c, number, text)
+                    if (!smsFailed) { tm.endCall(); Store.log(c, "$who: texted custom reply") }
+                }
+            }
+            if (smsFailed) {
+                Store.log(c, "$who: $action SMS was not submitted; the incoming call was left ringing")
+                Notifier.smsFailed(c, number, action)
+                return
             }
             val label = when (action) {
                 "ANSWER" -> "Answered"; "DECLINE" -> "Declined"; "LATER" -> "Texted, will call later"
@@ -55,7 +77,13 @@ object Actions {
                 else -> null
             }
             if (label != null) Store.addHandled(c, number, label)
-        } catch (e: Exception) { Store.log(c, "$who: $action failed (${e.javaClass.simpleName})") }
+        } catch (e: Exception) {
+            Store.log(c, "$who: $action failed (${e.javaClass.simpleName})")
+            if (smsFailed) {
+                Notifier.smsFailed(c, number, action)
+                return
+            }
+        }
         c.getSystemService(NotificationManager::class.java).cancel(Notifier.NID)
     }
 
