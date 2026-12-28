@@ -146,7 +146,11 @@ class DialerActivity : Activity() {
         readIntent(intent)
     }
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); readIntent(i) }
-    private fun readIntent(i: Intent) { i.data?.takeIf { it.scheme == "tel" }?.let { number.setText(it.schemeSpecificPart); showPad(true) } }
+    private fun readIntent(i: Intent) {
+        val incoming = i.data?.takeIf { it.scheme == "tel" }?.schemeSpecificPart
+            ?: i.getStringExtra("number")
+        incoming?.takeIf { it.isNotBlank() }?.let { number.setText(it); number.setSelection(number.length()); showPad(true) }
+    }
     override fun onResume() { super.onResume(); tone = try { ToneGenerator(AudioManager.STREAM_DTMF, 60) } catch (_: Exception) { null }; load() }
     override fun onPause() { tone?.release(); tone = null; super.onPause() }
 
@@ -203,7 +207,7 @@ class DialerActivity : Activity() {
                 when (w) {
                     0 -> call(r.number)
                     1 -> chooseSim(r.number)
-                    2 -> startActivity(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", r.number, null)))
+                    2 -> startActivity(Intent(this, SmsAppActivity::class.java).putExtra("address", r.number))
                     3 -> getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("number", r.number))
                     4 -> startActivity(Intent(this, ContactDirectoryActivity::class.java).putExtra("prefill_phone", r.number).putExtra("prefill_name", r.name))
                     5 -> setShortDial(r)
