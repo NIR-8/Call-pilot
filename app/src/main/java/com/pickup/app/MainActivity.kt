@@ -127,7 +127,7 @@ class MainActivity : Activity() {
             if (shownOffline != Net.offline(this)) { recreate(); return }
             refreshStatus(); annRefresh(); handledRefresh(); dashRefresh()
             startDash(); Heartbeat.schedule(this); LiveService.sync(this)
-            PickupWidget.refresh(this); Updater.autoCheck(this)
+            PickupWidget.refresh(this)
         } catch (e: Throwable) { }
     }
 
