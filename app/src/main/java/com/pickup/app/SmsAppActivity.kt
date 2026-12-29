@@ -546,7 +546,7 @@ class SmsAppActivity : Activity() {
     private fun showMessageActions(message: MessageRow) {
         val address = threadAddress ?: return
         val actions = mutableListOf("Copy message")
-        if (message.type == Telephony.Sms.MESSAGE_TYPE_FAILED) actions.add("Retry")
+        if (message.type == Telephony.Sms.MESSAGE_TYPE_FAILED || message.status == Telephony.Sms.STATUS_FAILED) actions.add("Retry")
         actions.add("Delete permanently")
         AlertDialog.Builder(this).setItems(actions.toTypedArray()) { _, which ->
             when (actions[which]) {
