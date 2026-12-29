@@ -63,12 +63,10 @@ class VipRingtoneService : Service() {
 
             // Refuse playback unless call-state observation is available; otherwise an
             // answered call could leave the alarm running until the three-minute failsafe.
-            val canObserveCall = checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) ==
-                android.content.pm.PackageManager.PERMISSION_GRANTED &&
-                try { getSystemService(android.app.role.RoleManager::class.java)
-                    ?.isRoleHeld(android.app.role.RoleManager.ROLE_DIALER) == true } catch (_: Exception) { false }
-            if (!canObserveCall || !watchCallState()) {
-                throw SecurityException("Default Phone role and Phone state permission are required")
+            val hasPhoneStatePermission = checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (!hasPhoneStatePermission || !watchCallState()) {
+                throw SecurityException("Phone state permission and working call monitoring are required")
             }
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
