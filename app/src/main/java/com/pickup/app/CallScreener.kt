@@ -33,10 +33,11 @@ class CallScreener : CallScreeningService() {
             val manager = getSystemService(NotificationManager::class.java)
             val filter = manager.currentInterruptionFilter
             if (filter == NotificationManager.INTERRUPTION_FILTER_ALL) return true
-            if (!manager.isNotificationPolicyAccessGranted) return false
-            val alarmsAllowed = (manager.notificationPolicy.priorityCategories and
+            if (filter == NotificationManager.INTERRUPTION_FILTER_ALARMS) return true
+            if (filter != NotificationManager.INTERRUPTION_FILTER_PRIORITY ||
+                !manager.isNotificationPolicyAccessGranted) return false
+            (manager.notificationPolicy.priorityCategories and
                 NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS) != 0
-            alarmsAllowed || filter == NotificationManager.INTERRUPTION_FILTER_ALARMS
         } catch (_: Exception) { false }
     }
 
