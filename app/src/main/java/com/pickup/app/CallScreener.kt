@@ -129,11 +129,16 @@ class CallScreener : CallScreeningService() {
                     Store.log(this, if (queued) "  -> VIP courtesy SMS queued" else "  ! VIP courtesy SMS could not be queued")
                 }
             }
+            val phoneState = try { getSystemService(TelephonyManager::class.java).callState } catch (_: Exception) { TelephonyManager.CALL_STATE_IDLE }
             val vibrateMode = getSystemService(AudioManager::class.java).ringerMode == AudioManager.RINGER_MODE_VIBRATE
-            if (vibrateMode && startVipAlarm()) {
-                // The app supplies alarm-usage sound and vibration; silence the carrier path to avoid double ringing.
-                respond(details, CallResponse.Builder().setSilenceCall(true).build())
-                Store.log(this, "  -> VIP alarm ringtone playing in vibrate mode")
+            if (phoneState == TelephonyManager.CALL_STATE_OFFHOOK) {
+                Store.log(this, "  -> VIP call arrived during another active call; preserving normal call-waiting behavior")
+                respond(details, allow)
+            } else if (vibrateMode && startVipAlarm()) {
+                // Do not silence the carrier path: the alarm service starts asynchronously and may still fail.
+                // In vibrate mode this preserves the device's original vibration as a safe fallback.
+                respond(details, allow)
+                Store.log(this, "  -> VIP alarm ringtone requested; system vibration fallback preserved")
             } else {
                 if (vibrateMode) Store.log(this, "  -> VIP system vibration preserved; alarm playback unavailable or blocked by Do Not Disturb")
                 respond(details, allow)
