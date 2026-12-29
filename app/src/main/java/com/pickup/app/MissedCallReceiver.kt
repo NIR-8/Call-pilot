@@ -34,6 +34,12 @@ class MissedCallReceiver : BroadcastReceiver() {
             }
             return
         }
+        // OFFHOOK covers answers from the system UI, headset and other dialers;
+        // IDLE covers rejection, disconnect and missed calls. This receiver also
+        // runs when AssistantService has already stopped.
+        try { context.getSystemService(android.app.NotificationManager::class.java).cancel(Notifier.NID) }
+        catch (_: Exception) { }
+        if (state == TelephonyManager.EXTRA_STATE_OFFHOOK) return
         if (state != TelephonyManager.EXTRA_STATE_IDLE) return
 
         val number = prefs.getString("miss_pending_number", "").orEmpty()

@@ -33,9 +33,27 @@ object Actions {
         var smsFailed = false
         try {
             when (action) {
-                "ANSWER" -> { tm.acceptRingingCall(); Store.log(c, "$who: answered") }
+                "ANSWER" -> {
+                    val call = CallSession.findCall(number)
+                    if (call != null) {
+                        if (call.state != android.telecom.Call.STATE_RINGING) {
+                            c.getSystemService(NotificationManager::class.java).cancel(Notifier.NID)
+                            return // A delayed Answer PendingIntent must never affect a later call.
+                        }
+                        call.answer(android.telecom.VideoProfile.STATE_AUDIO_ONLY)
+                    } else {
+                        // In non-default-dialer mode Telecom may be the only available control.
+                        tm.acceptRingingCall()
+                    }
+                    Store.log(c, "$who: answered")
+                }
                 "DECLINE" -> {
-                    if (tm.endCall()) Store.log(c, "$who: declined")
+                    val call = CallSession.findCall(number)
+                    if (call != null) {
+                        if (call.state == android.telecom.Call.STATE_RINGING) call.reject(false, null)
+                        else call.disconnect()
+                        Store.log(c, "$who: declined/ended")
+                    } else if (tm.endCall()) Store.log(c, "$who: declined")
                     else throw SecurityException("Android did not allow CallPilot to end this call")
                 }
                 "LATER" -> {
