@@ -91,8 +91,8 @@ class RespondViaMessageService : Service() {
             } else {
                 manager.sendTextMessage(address, null, body, sent.first(), delivered.first())
             }
-        } catch (_: Exception) {
-            // The service has no interactive surface. The caller can retry from the thread.
+        } catch (e: Exception) {
+            Store.log(this, "Respond-via-message failed for $address: ${e.message}")
         } finally {
             stopSelf()
         }
