@@ -119,7 +119,7 @@ class CallScreener : CallScreeningService() {
         if (sub != null) Store.rememberSub(this, k, sub)
 
         if (Store.flag(this, "vipring", true) && Store.isVip(this, number)) {
-            Store.log(this, "  -> VIP, rang normally")
+            Store.log(this, "  -> VIP call bypassed call screening")
             if (Store.flag(this, "viptext", true)) {
                 val vSch = Store.activeSchedule(this)
                 if (vSch != null && vSch != 1 && Store.shouldTextVip(this, k)) {
