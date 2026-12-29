@@ -500,6 +500,88 @@ class SmsAppActivity : Activity() {
         return out
     }
 
+    private fun unreadCount(): Int {
+        val trashed = trashMap().keys
+        var count = 0
+        try {
+            contentResolver.query(Telephony.Sms.CONTENT_URI,
+                arrayOf(Telephony.Sms._ID), "${Telephony.Sms.READ}=0", null, null)?.use { cur ->
+                while (cur.moveToNext()) if (cur.getLong(0) !in trashed) count++
+            }
+        } catch (_: Exception) { }
+        return count
+    }
+
+    private fun markThreadRead(address: String) {
+        val trashed = trashMap().keys
+        val ids = mutableListOf<Long>()
+        try {
+            contentResolver.query(Telephony.Sms.CONTENT_URI,
+                arrayOf(Telephony.Sms._ID), "${Telephony.Sms.ADDRESS}=? AND ${Telephony.Sms.READ}=0",
+                arrayOf(address), null)?.use { cur ->
+                while (cur.moveToNext()) {
+                    val id = cur.getLong(0)
+                    if (id !in trashed) ids.add(id)
+                }
+            }
+            ids.chunked(400).forEach { batch ->
+                val marks = batch.joinToString(",") { "?" }
+                val values = ContentValues().apply { put(Telephony.Sms.READ, 1) }
+                contentResolver.update(Telephony.Sms.CONTENT_URI, values,
+                    "${Telephony.Sms._ID} IN ($marks)", batch.map { it.toString() }.toTypedArray())
+            }
+        } catch (_: Exception) {
+            Toast.makeText(this, "Android did not allow this app to mark the thread as read. The default SMS role may be required.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun messageStatus(message: MessageRow): String = when (message.type) {
+        Telephony.Sms.MESSAGE_TYPE_FAILED -> "Failed · hold for retry"
+        Telephony.Sms.MESSAGE_TYPE_OUTBOX -> "Sending…"
+        Telephony.Sms.MESSAGE_TYPE_SENT -> if (message.status == Telephony.Sms.STATUS_COMPLETE) "Delivered" else "Sent"
+        else -> if (message.read == 0) "Unread · Received" else "Received"
+    }
+
+    private fun showMessageActions(message: MessageRow) {
+        val address = threadAddress ?: return
+        val actions = mutableListOf("Copy message")
+        if (message.type == Telephony.Sms.MESSAGE_TYPE_FAILED) actions.add("Retry")
+        actions.add("Delete permanently")
+        AlertDialog.Builder(this).setItems(actions.toTypedArray()) { _, which ->
+            when (actions[which]) {
+                "Copy message" -> {
+                    getSystemService(android.content.ClipboardManager::class.java)
+                        .setPrimaryClip(android.content.ClipData.newPlainText("message", message.body))
+                    Toast.makeText(this, "Message copied.", Toast.LENGTH_SHORT).show()
+                }
+                "Retry" -> compose(address, message.body)
+                "Delete permanently" -> deleteSingleMessage(message.id)
+            }
+        }.show()
+    }
+
+    private fun deleteSingleMessage(id: Long) {
+        if (!getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_SMS)) {
+            Toast.makeText(this, "Permanent deletion requires the default SMS role, which is withheld until full MMS support is implemented.", Toast.LENGTH_LONG).show()
+            return
+        }
+        AlertDialog.Builder(this).setTitle("Delete this message?")
+            .setMessage("This deletes only this exact message record.")
+            .setNegativeButton("Cancel", null).setPositiveButton("Delete") { _, _ ->
+                try {
+                    val deleted = contentResolver.delete(Telephony.Sms.CONTENT_URI,
+                        "${Telephony.Sms._ID}=?", arrayOf(id.toString()))
+                    val map = trashMap()
+                    map.remove(id)
+                    saveTrash(map)
+                    if (deleted > 0) Toast.makeText(this, "Message deleted.", Toast.LENGTH_SHORT).show()
+                    render()
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Message could not be deleted: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }.show()
+    }
+
     private fun chooseSubscriptionAndSend(dest: String, text: String, dialog: android.app.AlertDialog) {
         val subscriptions = try { getSystemService(SubscriptionManager::class.java).activeSubscriptionInfoList.orEmpty() }
         catch (_: Exception) { emptyList() }
