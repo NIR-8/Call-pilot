@@ -1,6 +1,7 @@
 package com.pickup.app
 
 import android.media.AudioManager
+import android.app.NotificationManager
 import android.provider.Settings
 import android.content.Intent
 import android.os.Build
@@ -23,6 +24,32 @@ class CallScreener : CallScreeningService() {
     }
 
     private fun ringOut() = true
+
+    /** Alarm audio may bypass DND only when the user granted policy access and permits alarms. */
+    private fun canPlayVipAlarm(): Boolean {
+        return try {
+            val audio = getSystemService(AudioManager::class.java)
+            if (audio.ringerMode != AudioManager.RINGER_MODE_VIBRATE) return false
+            val manager = getSystemService(NotificationManager::class.java)
+            val filter = manager.currentInterruptionFilter
+            if (filter == NotificationManager.INTERRUPTION_FILTER_ALL) return true
+            if (!manager.isNotificationPolicyAccessGranted) return false
+            val alarmsAllowed = (manager.notificationPolicy.priorityCategories and
+                NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS) != 0
+            alarmsAllowed || filter == NotificationManager.INTERRUPTION_FILTER_ALARMS
+        } catch (_: Exception) { false }
+    }
+
+    private fun startVipAlarm(): Boolean {
+        if (!canPlayVipAlarm()) return false
+        return try {
+            ContextCompat.startForegroundService(this, Intent(this, VipRingtoneService::class.java))
+            true
+        } catch (e: Exception) {
+            Store.log(this, "VIP alarm ringtone could not start: ${e.javaClass.simpleName}")
+            false
+        }
+    }
 
     /** Never speak over a silent/vibrate phone or while Android Do Not Disturb is active. */
     // Keep this check fail-closed: if the device's audio policy cannot be read, preserve ringing only.
@@ -94,7 +121,16 @@ class CallScreener : CallScreeningService() {
                     Store.log(this, if (queued) "  -> VIP courtesy SMS queued" else "  ! VIP courtesy SMS could not be queued")
                 }
             }
-            respond(details, allow); return
+            val vibrateMode = getSystemService(AudioManager::class.java).ringerMode == AudioManager.RINGER_MODE_VIBRATE
+            if (vibrateMode && startVipAlarm()) {
+                // The app supplies alarm-usage sound and vibration; silence the carrier path to avoid double ringing.
+                respond(details, CallResponse.Builder().setSilenceCall(true).build())
+                Store.log(this, "  -> VIP alarm ringtone playing in vibrate mode")
+            } else {
+                if (vibrateMode) Store.log(this, "  -> VIP system vibration preserved; alarm playback unavailable or blocked by Do Not Disturb")
+                respond(details, allow)
+            }
+            return
         }
         if (Store.flag(this, "repeat", true) && seen) {
             Store.log(this, "  -> called again within 3 min, rang normally")
