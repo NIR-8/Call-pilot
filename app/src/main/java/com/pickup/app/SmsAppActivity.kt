@@ -38,6 +38,8 @@ class SmsAppActivity : Activity() {
     private var pendingBody: String? = null
     private var pendingDialog: android.app.AlertDialog? = null
     private var activeDraftKey = "draft_new"
+    private var draftOriginKey = "draft_new"
+    private var draftSendSucceeded = false
     private lateinit var root: LinearLayout
     private val undoHandler = Handler(Looper.getMainLooper())
     private var undoRunnable: Runnable? = null
@@ -268,36 +270,38 @@ class SmsAppActivity : Activity() {
         getSharedPreferences("callpilot_messages", MODE_PRIVATE).edit().putString("trash_dates", raw).apply()
     }
 
-    private fun currentSmsDates(ids: Collection<Long>): Map<Long, Long> {
+    /** Null means the provider query failed; an empty map means it succeeded and found no rows. */
+    private fun currentSmsDates(ids: Collection<Long>): Map<Long, Long>? {
         if (ids.isEmpty()) return emptyMap()
         val found = linkedMapOf<Long, Long>()
-        ids.toList().chunked(400).forEach { batch ->
-            try {
+        return try {
+            ids.toList().chunked(400).forEach { batch ->
                 val marks = batch.joinToString(",") { "?" }
-                contentResolver.query(Telephony.Sms.CONTENT_URI,
+                val cursor = contentResolver.query(Telephony.Sms.CONTENT_URI,
                     arrayOf(Telephony.Sms._ID, Telephony.Sms.DATE),
-                    "${Telephony.Sms._ID} IN ($marks)", batch.map { it.toString() }.toTypedArray(), null)?.use { cur ->
-                    while (cur.moveToNext()) found[cur.getLong(0)] = cur.getLong(1)
-                }
-            } catch (_: Exception) { }
-        }
-        return found
+                    "${Telephony.Sms._ID} IN ($marks)", batch.map { it.toString() }.toTypedArray(), null)
+                    ?: return null
+                cursor.use { cur -> while (cur.moveToNext()) found[cur.getLong(0)] = cur.getLong(1) }
+            }
+            found
+        } catch (_: Exception) { null }
     }
 
-    /** Deletes only rows whose provider ID AND original DATE still match the Trash snapshot. */
-    private fun deleteExactSmsRows(expectedDates: Map<Long, Long>): Int {
+    /** Null means deletion failed; callers must retain Trash metadata in that case. */
+    private fun deleteExactSmsRows(expectedDates: Map<Long, Long>): Int? {
         var deleted = 0
-        expectedDates.entries.toList().chunked(250).forEach { batch ->
-            if (batch.isEmpty()) return@forEach
-            val selection = batch.joinToString(" OR ") { "(${Telephony.Sms._ID}=? AND ${Telephony.Sms.DATE}=?)" }
-            val args = batch.flatMap { listOf(it.key.toString(), it.value.toString()) }.toTypedArray()
-            try { deleted += contentResolver.delete(Telephony.Sms.CONTENT_URI, selection, args) }
-            catch (_: Exception) { }
-        }
-        return deleted
+        return try {
+            expectedDates.entries.toList().chunked(250).forEach { batch ->
+                if (batch.isEmpty()) return@forEach
+                val selection = batch.joinToString(" OR ") { "(${Telephony.Sms._ID}=? AND ${Telephony.Sms.DATE}=?)" }
+                val args = batch.flatMap { listOf(it.key.toString(), it.value.toString()) }.toTypedArray()
+                deleted += contentResolver.delete(Telephony.Sms.CONTENT_URI, selection, args)
+            }
+            deleted
+        } catch (_: Exception) { null }
     }
 
-    /** Trash is indexed by provider row ID plus the message's original date, never by phone number alone. */
+    /** Trash is indexed by provider row ID plus original DATE. Provider failures never rewrite saved Trash. */
     private fun trashMap(): LinkedHashMap<Long, Long> {
         val now = System.currentTimeMillis()
         val prefs = getSharedPreferences("callpilot_messages", MODE_PRIVATE)
@@ -320,26 +324,26 @@ class SmsAppActivity : Activity() {
                 }
             }
         }
-        // Migrate old address-based Trash entries once, snapshotting only rows that exist now.
+        var migrationComplete = true
         legacyAddresses.forEach { (stamp, address) ->
+            if (!migrationComplete) return@forEach
             try {
-                contentResolver.query(Telephony.Sms.CONTENT_URI,
+                val cursor = contentResolver.query(Telephony.Sms.CONTENT_URI,
                     arrayOf(Telephony.Sms._ID, Telephony.Sms.DATE),
-                    "${Telephony.Sms.ADDRESS}=?", arrayOf(address), null)?.use { cur ->
-                    while (cur.moveToNext()) {
-                        // Preserve the provider date observed during address-based legacy migration.
-                        if (cur.getLong(1) <= stamp) {
-                            val id = cur.getLong(0)
-                            result[id] = stamp
-                            dates[id] = cur.getLong(1)
-                        }
+                    "${Telephony.Sms.ADDRESS}=?", arrayOf(address), null)
+                    ?: run { migrationComplete = false; return@forEach }
+                cursor.use { cur ->
+                    while (cur.moveToNext()) if (cur.getLong(1) <= stamp) {
+                        val id = cur.getLong(0)
+                        result[id] = stamp
+                        dates[id] = cur.getLong(1)
                     }
                 }
-            } catch (_: Exception) { }
+            } catch (_: Exception) { migrationComplete = false }
         }
-        // Reconcile every saved ID against its original provider date. A recycled ID is
-        // removed from Trash metadata without touching the newer message now using it.
-        val currentDates = currentSmsDates(result.keys)
+        if (!migrationComplete) return result
+
+        val currentDates = currentSmsDates(result.keys) ?: return result
         result.keys.toList().forEach { id ->
             val currentDate = currentDates[id]
             if (currentDate == null) {
@@ -349,8 +353,6 @@ class SmsAppActivity : Activity() {
                 if (expectedDate != null && expectedDate != currentDate) {
                     result.remove(id); dates.remove(id)
                 }
-                // Older ID-only entries have no trustworthy original date. Keep them in
-                // Trash, but never auto-delete them: the ID may have been recycled.
             }
         }
         val expiredIds = result.filterValues { now - it >= 30L * 24 * 60 * 60 * 1000 }.keys.toList()
@@ -358,10 +360,11 @@ class SmsAppActivity : Activity() {
             val roleHeld = try { getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_SMS) } catch (_: Exception) { false }
             if (roleHeld) {
                 val expected = expiredIds.mapNotNull { id -> dates[id]?.let { id to it } }.toMap()
-                deleteExactSmsRows(expected)
-                val after = currentSmsDates(expected.keys)
-                expected.forEach { (id, date) ->
-                    if (after[id] != date) { result.remove(id); dates.remove(id) }
+                if (deleteExactSmsRows(expected) != null) {
+                    val after = currentSmsDates(expected.keys)
+                    if (after != null) expected.forEach { (id, date) ->
+                        if (after[id] != date) { result.remove(id); dates.remove(id) }
+                    }
                 }
             }
         }
@@ -395,11 +398,16 @@ class SmsAppActivity : Activity() {
             Toast.makeText(this, "No messages to move.", Toast.LENGTH_SHORT).show()
             return
         }
+        val verifiedDates = currentSmsDates(ids)
+        if (verifiedDates == null || verifiedDates.keys != ids) {
+            Toast.makeText(this, "Could not verify messages with Android. Nothing was moved.", Toast.LENGTH_LONG).show()
+            return
+        }
         val map = trashMap()
         val dates = trashDateMap()
         val stamp = System.currentTimeMillis()
-        ids.forEach { map[it] = stamp }
-        dates.putAll(currentSmsDates(ids))
+        ids.forEach { id -> map.putIfAbsent(id, stamp) }
+        verifiedDates.forEach { (id, date) -> dates.putIfAbsent(id, date) }
         saveTrashDateMap(dates)
         saveTrash(map)
         selectedAddresses.clear()
@@ -508,7 +516,9 @@ class SmsAppActivity : Activity() {
                     val dates = trashDateMap()
                     val expected = ids.mapNotNull { id -> dates[id]?.let { id to it } }.toMap()
                     val deleted = deleteExactSmsRows(expected)
+                        ?: throw IllegalStateException("Android refused the delete request")
                     val after = currentSmsDates(ids)
+                        ?: throw IllegalStateException("Could not verify the result; Trash was left unchanged")
                     val map = trashMap()
                     val dateMap = trashDateMap()
                     expected.forEach { (id, date) ->
@@ -637,7 +647,15 @@ class SmsAppActivity : Activity() {
     private fun messageStatus(message: MessageRow): String = when (message.type) {
         Telephony.Sms.MESSAGE_TYPE_FAILED -> "Failed · hold for retry"
         Telephony.Sms.MESSAGE_TYPE_OUTBOX -> "Sending…"
-        Telephony.Sms.MESSAGE_TYPE_SENT -> when (message.status) { Telephony.Sms.STATUS_COMPLETE -> "Delivered"; Telephony.Sms.STATUS_FAILED -> "Delivery failed"; Telephony.Sms.STATUS_PENDING -> "Sent · awaiting delivery"; else -> "Sent" }
+        Telephony.Sms.MESSAGE_TYPE_SENT -> when (
+            getSharedPreferences("callpilot_messages", MODE_PRIVATE)
+                .getString("delivery_status_${message.id}", null)
+        ) {
+            "delivered" -> "Delivered"
+            "failed" -> "Delivery failed"
+            "pending" -> "Sent · awaiting delivery"
+            else -> if (message.status == Telephony.Sms.STATUS_FAILED) "Send failed" else "Sent"
+        }
         else -> if (message.read == 0) "Unread · Received" else "Received"
     }
 
@@ -752,20 +770,22 @@ class SmsAppActivity : Activity() {
             messageId = rowUri?.lastPathSegment?.toLongOrNull() ?: -1L
             val sentIntents = ArrayList<android.app.PendingIntent>()
             val deliveryIntents = ArrayList<android.app.PendingIntent>()
+            val messageKey = "$now-$messageId"
             for (part in parts.indices) {
-                // PendingIntent identity ignores extras. A stable unique data URI prevents
-                // multipart parts and separate messages from replacing one another.
-                val callbackKey = "$now-$messageId-$part"
+                val callbackKey = "$messageKey-$part"
                 val sent = Intent(this, ActionReceiver::class.java).setAction("SMS_SENT")
                     .setData(android.net.Uri.parse("callpilot://sms-callback/$callbackKey/sent"))
                     .putExtra("number", dest).putExtra("message_id", messageId)
+                    .putExtra("message_key", messageKey).putExtra("part_index", part).putExtra("part_count", parts.size)
+                    .putExtra("message_body", text).putExtra("sent_at", now)
                 val delivered = Intent(this, ActionReceiver::class.java).setAction("SMS_DELIVERED")
                     .setData(android.net.Uri.parse("callpilot://sms-callback/$callbackKey/delivered"))
                     .putExtra("number", dest).putExtra("message_id", messageId)
+                    .putExtra("message_key", messageKey).putExtra("part_index", part).putExtra("part_count", parts.size)
                 sentIntents.add(android.app.PendingIntent.getBroadcast(this, 0, sent,
                     android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE))
                 deliveryIntents.add(android.app.PendingIntent.getBroadcast(this, 0, delivered,
-                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE))
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_MUTABLE))
             }
             if (parts.size > 1) manager.sendMultipartTextMessage(dest, null, parts, sentIntents, deliveryIntents)
             else manager.sendTextMessage(dest, null, text, sentIntents.firstOrNull(), deliveryIntents.firstOrNull())
@@ -779,8 +799,9 @@ class SmsAppActivity : Activity() {
                 }
                 try { contentResolver.insert(Telephony.Sms.Sent.CONTENT_URI, sentValues) } catch (_: Exception) { }
             }
-            CloudLog.recordOutgoingSms(this, dest, text, now)
-            getSharedPreferences("callpilot_messages", MODE_PRIVATE).edit().remove(activeDraftKey).apply()
+            draftSendSucceeded = true
+            getSharedPreferences("callpilot_messages", MODE_PRIVATE).edit()
+                .remove(draftOriginKey).remove(activeDraftKey).apply()
             dialog.dismiss()
             threadAddress = dest
             render()
@@ -804,26 +825,17 @@ class SmsAppActivity : Activity() {
         val to = EditText(this).apply { hint = "Phone number"; setSingleLine(true); setText(address.orEmpty()) }
         val body = EditText(this).apply { hint = "Write a message"; minLines = 3; gravity = Gravity.TOP }
         activeDraftKey = "draft_" + numberKeyForSearch(address.orEmpty()).ifBlank { "new" }
+        draftOriginKey = activeDraftKey
+        draftSendSucceeded = false
         val prefs = getSharedPreferences("callpilot_messages", MODE_PRIVATE)
         body.setText(initialBody ?: prefs.getString(activeDraftKey, "").orEmpty())
         if (initialBody != null) prefs.edit().putString(activeDraftKey, initialBody).apply()
+        // Do not save partial recipient keys or load prefix drafts while the user types.
+        // Save once on dismiss under the final recipient.
         to.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                val oldKey = activeDraftKey
-                val nextKey = "draft_" + numberKeyForSearch(s?.toString().orEmpty()).ifBlank { "new" }
-                if (oldKey != nextKey) {
-                    prefs.edit().putString(oldKey, body.text.toString()).apply()
-                    activeDraftKey = nextKey
-                    prefs.getString(nextKey, null)?.let { savedDraft -> body.setText(savedDraft) }
-                }
-            }
-            override fun afterTextChanged(s: android.text.Editable?) {}
-        })
-        body.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                prefs.edit().putString(activeDraftKey, s?.toString().orEmpty()).apply()
+                activeDraftKey = "draft_" + numberKeyForSearch(s?.toString().orEmpty()).ifBlank { "new" }
             }
             override fun afterTextChanged(s: android.text.Editable?) {}
         })
@@ -831,6 +843,16 @@ class SmsAppActivity : Activity() {
         box.addView(body)
         AlertDialog.Builder(this).setTitle("New message").setView(box)
             .setNegativeButton("Cancel", null).setPositiveButton("Send", null).show().also { dialog ->
+                dialog.setOnDismissListener {
+                    val editor = prefs.edit()
+                    if (draftSendSucceeded) {
+                        editor.remove(draftOriginKey).remove(activeDraftKey)
+                    } else {
+                        editor.putString(activeDraftKey, body.text.toString())
+                        if (draftOriginKey != activeDraftKey) editor.remove(draftOriginKey)
+                    }
+                    editor.apply()
+                }
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                     val dest = to.text.toString().trim()
                     val message = body.text.toString()
