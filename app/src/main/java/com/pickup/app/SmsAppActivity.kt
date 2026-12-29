@@ -245,44 +245,182 @@ class SmsAppActivity : Activity() {
         root.addView(dock,LinearLayout.LayoutParams(-1,dp(58)).apply{topMargin=dp(6)})
         setContentView(root)
     }
-    private fun trashMap(): LinkedHashMap<String, Long> {
+    /** Trash is indexed by immutable SMS provider row ID, never by phone number. */
+    private fun trashMap(): LinkedHashMap<Long, Long> {
         val now = System.currentTimeMillis()
         val prefs = getSharedPreferences("callpilot_messages", MODE_PRIVATE)
         val raw = prefs.getString("trash", "").orEmpty()
-        val result = linkedMapOf<String, Long>()
+        val result = linkedMapOf<Long, Long>()
+        val legacyAddresses = mutableListOf<Pair<Long, String>>()
         raw.lineSequence().forEach { line ->
             val split = line.split("|", limit = 2)
             if (split.size == 2) {
                 val stamp = split[0].toLongOrNull() ?: 0L
-                val address = android.net.Uri.decode(split[1])
-                if (address.isNotBlank() && now - stamp in 0..(30L * 24 * 60 * 60 * 1000)) result[address] = stamp
+                val value = split[1]
+                val id = value.toLongOrNull()
+                if (now - stamp in 0..(30L * 24 * 60 * 60 * 1000)) {
+                    if (id != null && id > 0L) result[id] = stamp
+                    else {
+                        val address = android.net.Uri.decode(value)
+                        if (address.isNotBlank()) legacyAddresses.add(stamp to address)
+                    }
+                }
             }
         }
-        val cleaned = result.entries.joinToString("\n") { "${it.value}|${android.net.Uri.encode(it.key)}" }
+        // Migrate old address-based Trash entries once, snapshotting only rows that exist now.
+        legacyAddresses.forEach { (stamp, address) ->
+            try {
+                contentResolver.query(Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms._ID),
+                    "${Telephony.Sms.ADDRESS}=?", arrayOf(address), null)?.use { cur ->
+                    val ids = mutableListOf<Long>()
+                    while (cur.moveToNext()) ids.add(cur.getLong(0))
+                    ids.forEach { result[it] = stamp }
+                }
+            } catch (_: Exception) { }
+        }
+        val cleaned = result.entries.joinToString("\n") { "${it.value}|${it.key}" }
         if (cleaned != raw) prefs.edit().putString("trash", cleaned).apply()
         return result
     }
-    private fun saveTrash(map: Map<String, Long>) {
-        val raw = map.entries.joinToString("\n") { "${it.value}|${android.net.Uri.encode(it.key)}" }
+
+    private fun saveTrash(map: Map<Long, Long>) {
+        val raw = map.entries.joinToString("\n") { "${it.value}|${it.key}" }
         getSharedPreferences("callpilot_messages", MODE_PRIVATE).edit().putString("trash", raw).apply()
     }
+
+    private fun messageIdsForAddresses(addresses: Set<String>): Set<Long> {
+        if (addresses.isEmpty()) return emptySet()
+        val ids = linkedSetOf<Long>()
+        try {
+            contentResolver.query(Telephony.Sms.CONTENT_URI,
+                arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS), null, null, null)?.use { cur ->
+                while (cur.moveToNext()) if (cur.getString(1).orEmpty() in addresses) ids.add(cur.getLong(0))
+            }
+        } catch (_: Exception) { }
+        return ids
+    }
+
     private fun moveSelectedToTrash() {
         if (selectedAddresses.isEmpty()) return
+        val ids = messageIdsForAddresses(selectedAddresses)
+        if (ids.isEmpty()) {
+            Toast.makeText(this, "No messages to move.", Toast.LENGTH_SHORT).show()
+            return
+        }
         val map = trashMap()
-        selectedAddresses.forEach { map[it] = System.currentTimeMillis() }
+        val stamp = System.currentTimeMillis()
+        ids.forEach { map[it] = stamp }
         saveTrash(map)
-        selectedAddresses.clear(); selectionMode = false; showTrash = true; render()
+        selectedAddresses.clear()
+        selectionMode = false
+        showTrash = false
+        render()
+        showUndoBar(ids)
     }
+
+    private fun showUndoBar(ids: Set<Long>) {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(7), dp(12), dp(7))
+            setBackgroundColor(Color.rgb(38, 43, 52))
+        }
+        bar.addView(TextView(this).apply {
+            text = "Moved to Trash"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        bar.addView(TextView(this).apply {
+            text = "UNDO"
+            textSize = 13f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.rgb(145, 210, 255))
+            setPadding(dp(14), dp(8), dp(8), dp(8))
+            isClickable = true
+            setOnClickListener {
+                val map = trashMap()
+                ids.forEach { map.remove(it) }
+                saveTrash(map)
+                undoRunnable?.let { undoHandler.removeCallbacks(it) }
+                undoBar?.let { root.removeView(it) }
+                undoRunnable = null
+                undoBar = null
+                render()
+            }
+        })
+        undoBar = bar
+        root.addView(bar, (root.childCount - 1).coerceAtLeast(0))
+        val timeout = Runnable {
+            undoBar?.let { if (it.parent === root) root.removeView(it) }
+            undoRunnable = null
+            undoBar = null
+        }
+        undoRunnable = timeout
+        undoHandler.postDelayed(timeout, 4500L)
+    }
+
     private fun restoreSelected() {
         val map = trashMap()
-        selectedAddresses.forEach { map.remove(it) }
+        val ids = messageIdsForAddresses(selectedAddresses)
+        ids.forEach { map.remove(it) }
         saveTrash(map)
-        selectedAddresses.clear(); selectionMode = false; render()
+        selectedAddresses.clear()
+        selectionMode = false
+        showTrash = true
+        render()
     }
+
     private fun loadTrashThreads(): List<Triple<String, String, String>> {
-        val trashed = trashMap().keys
-        return loadThreads(includeTrashed = true).filter { it.first in trashed }
+        val trashedIds = trashMap().keys
+        val addresses = linkedSetOf<String>()
+        try {
+            contentResolver.query(Telephony.Sms.CONTENT_URI,
+                arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS), null, null, null)?.use { cur ->
+                while (cur.moveToNext()) {
+                    if (cur.getLong(0) in trashedIds) cur.getString(1)?.let { addresses.add(it) }
+                }
+            }
+        } catch (_: Exception) { }
+        return loadThreads(includeTrashed = true).filter { it.first in addresses }
     }
+
+    private fun confirmEmptyTrash() {
+        val ids = trashMap().keys.toList()
+        if (ids.isEmpty()) {
+            Toast.makeText(this, "Trash is already empty.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val roles = getSystemService(RoleManager::class.java)
+        if (!roles.isRoleHeld(RoleManager.ROLE_SMS)) {
+            Toast.makeText(this,
+                "Permanent deletion requires the default SMS role. CallPilot does not offer that role until full MMS support is implemented.",
+                Toast.LENGTH_LONG).show()
+            return
+        }
+        AlertDialog.Builder(this).setTitle("Empty Trash permanently?")
+            .setMessage("Only the exact message records currently in Trash will be deleted. Newer messages from the same number will not be touched.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Delete permanently") { _, _ ->
+                try {
+                    var deleted = 0
+                    ids.chunked(400).forEach { batch ->
+                        val marks = batch.joinToString(",") { "?" }
+                        deleted += contentResolver.delete(Telephony.Sms.CONTENT_URI,
+                            "${Telephony.Sms._ID} IN ($marks)",
+                            batch.map { it.toString() }.toTypedArray())
+                    }
+                    val remaining = trashMap().filterKeys { it !in ids }
+                    saveTrash(remaining)
+                    selectedAddresses.clear()
+                    selectionMode = false
+                    render()
+                    Toast.makeText(this, "Permanently deleted $deleted message(s).", Toast.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Trash deletion failed: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }.show()
+    }
+
     private fun numberKeyForSearch(value: String) = value.filter { it.isDigit() }.takeLast(10)
 
     private fun loadThreads(includeTrashed: Boolean = false): List<Triple<String,String,String>> {
