@@ -66,6 +66,7 @@ class AssistantService : Service() {
         tts = null
         mp = null
         backingMusic = null
+        releaseAnnouncementAudioFocus()
         try {
             val previous = tcb
             val tm = getSystemService(TelephonyManager::class.java)
@@ -114,15 +115,6 @@ class AssistantService : Service() {
             if (tts === createdTts) onTtsInit(status, createdTts)
         }
         tts = createdTts
-        // A missing/failed phone-state callback must never leave a looping ringtone
-        // running forever. Normal call-state events stop it sooner when available.
-        h.postDelayed({
-            if (!finished && !destroyed) {
-                if (customRingtone) Store.log(this, "Custom ringtone safety timeout reached; stopping ringtone playback.")
-                stopBackingMusic()
-                stopSelfResult(id)
-            }
-        }, 60_000L)
         return START_NOT_STICKY
     }
 
@@ -154,7 +146,17 @@ class AssistantService : Service() {
         tts?.setPitch(1.0f)
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(u: String?) {}
-            override fun onError(u: String?) { h.post { if (tts === source && !customRingtone) stopSelf() } }
+            override fun onError(u: String?) {
+                h.post {
+                    if (tts === source) {
+                        releaseAnnouncementAudioFocus()
+                        if (!customRingtone) {
+                            stopBackingMusic()
+                            stopSelf()
+                        }
+                    }
+                }
+            }
             override fun onDone(u: String?) {
                 h.post {
                     if (tts === source && u == "announcement") {
@@ -255,7 +257,7 @@ class AssistantService : Service() {
             m.setDataSource(f.absolutePath)
             m.setOnCompletionListener { f.delete(); if (!customRingtone) stopBackingMusic(); releaseAnnouncementAudioFocus(); if (!customRingtone) stopSelf() }
             m.setOnErrorListener { _, _, _ -> f.delete(); if (!customRingtone) stopBackingMusic(); releaseAnnouncementAudioFocus(); speakTts(text); true }
-            m.setOnPreparedListener { startBackingMusic(); it.start() }
+            m.setOnPreparedListener { if (customRingtone) startBackingMusic(); it.start() }
             m.prepareAsync()
         } catch (e: Exception) { f.delete(); if (!customRingtone) stopBackingMusic(); releaseAnnouncementAudioFocus(); speakTts(text) }
     }
@@ -263,10 +265,10 @@ class AssistantService : Service() {
     private fun speakTts(text: String) {
         val t = tts ?: return
         requestAnnouncementAudioFocus()
-        startBackingMusic()
+        if (customRingtone) startBackingMusic()
         val base = 100 + Store.sp(this).getInt("pause", 50) * 8
         val parts = text.split(Regex("(?<=[.!?।,;:])\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
-        if (parts.isEmpty()) { if (!customRingtone) stopSelf(); return }
+        if (parts.isEmpty()) { releaseAnnouncementAudioFocus(); if (!customRingtone) { stopBackingMusic(); stopSelf() }; return }
         parts.forEachIndexed { i, p ->
             val last = i == parts.lastIndex
             t.speak(p, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD,
