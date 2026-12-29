@@ -460,15 +460,25 @@ class SmsAppActivity : Activity() {
         return map.filterKeys { it !in trashed }.map { (address, preview) -> Triple(address, names[numberKey(address)] ?: address, preview) }
     }
     private fun loadMessages(address: String): List<Triple<String,Long,Int>> {
-        val out= mutableListOf<Triple<String,Long,Int>>()
+        val out = mutableListOf<Triple<String,Long,Int>>()
+        val trashedIds = trashMap().keys
         try {
-            contentResolver.query(Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms.BODY,Telephony.Sms.DATE,Telephony.Sms.TYPE),
+            contentResolver.query(Telephony.Sms.CONTENT_URI,
+                arrayOf(Telephony.Sms._ID, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.TYPE),
                 "${Telephony.Sms.ADDRESS}=?", arrayOf(address), Telephony.Sms.DATE + " ASC")?.use { c ->
-                while(c.moveToNext()) out.add(Triple(c.getString(0).orEmpty(),c.getLong(1),c.getInt(2)))
+                while (c.moveToNext()) {
+                    val inTrash = c.getLong(0) in trashedIds
+                    if (inTrash == showTrash) {
+                        out.add(Triple(c.getString(1).orEmpty(), c.getLong(2), c.getInt(3)))
+                    }
+                }
             }
-        } catch (_: SecurityException) { Toast.makeText(this, "SMS access is not available.", Toast.LENGTH_LONG).show() }
+        } catch (_: SecurityException) {
+            Toast.makeText(this, "SMS access is not available.", Toast.LENGTH_LONG).show()
+        }
         return out
     }
+
     private fun chooseSubscriptionAndSend(dest: String, text: String, dialog: android.app.AlertDialog) {
         val subscriptions = try { getSystemService(SubscriptionManager::class.java).activeSubscriptionInfoList.orEmpty() }
         catch (_: Exception) { emptyList() }
