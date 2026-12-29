@@ -372,16 +372,24 @@ class SmsAppActivity : Activity() {
 
     private fun loadTrashThreads(): List<Triple<String, String, String>> {
         val trashedIds = trashMap().keys
-        val addresses = linkedSetOf<String>()
+        val names = loadThreads(includeTrashed = true).associate { it.first to it.second }
+        val previews = linkedMapOf<String, String>()
         try {
             contentResolver.query(Telephony.Sms.CONTENT_URI,
-                arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS), null, null, null)?.use { cur ->
+                arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY),
+                null, null, Telephony.Sms.DATE + " DESC")?.use { cur ->
                 while (cur.moveToNext()) {
-                    if (cur.getLong(0) in trashedIds) cur.getString(1)?.let { addresses.add(it) }
+                    val id = cur.getLong(0)
+                    val address = cur.getString(1).orEmpty()
+                    if (id in trashedIds && address.isNotBlank() && !previews.containsKey(address)) {
+                        previews[address] = cur.getString(2).orEmpty()
+                    }
                 }
             }
         } catch (_: Exception) { }
-        return loadThreads(includeTrashed = true).filter { it.first in addresses }
+        return previews.map { (address, preview) ->
+            Triple(address, names[address] ?: address, preview)
+        }
     }
 
     private fun confirmEmptyTrash() {
@@ -571,4 +579,12 @@ class SmsAppActivity : Activity() {
                 }
             }
     }
+    override fun onDestroy() {
+        undoRunnable?.let { undoHandler.removeCallbacks(it) }
+        undoRunnable = null
+        undoBar = null
+        super.onDestroy()
+    }
+
+
 }
