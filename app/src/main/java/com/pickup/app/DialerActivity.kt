@@ -256,7 +256,10 @@ class DialerActivity : Activity() {
     }
 
     private fun menu(r: Row) {
-        AlertDialog.Builder(this).setTitle(r.name).setItems(arrayOf("Call", "Call with SIM…", "Message", "Copy number", "Add to contacts", "Set short dial", "Delete call history")) { _, w ->
+        val blocked = Store.isBlocked(this, r.number)
+        val actions = listOf("Call", "Call with SIM…", "Message", "Copy number", "Add to contacts",
+            if (blocked) "Unblock number" else "Block number", "Set short dial", "Delete call history")
+        AlertDialog.Builder(this).setTitle(r.name).setItems(actions.toTypedArray()) { _, w ->
             try {
                 when (w) {
                     0 -> call(r.number)
@@ -264,8 +267,12 @@ class DialerActivity : Activity() {
                     2 -> startActivity(Intent(this, SmsAppActivity::class.java).putExtra("address", r.number))
                     3 -> getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("number", r.number))
                     4 -> startActivity(Intent(this, ContactDirectoryActivity::class.java).putExtra("prefill_phone", r.number).putExtra("prefill_name", r.name))
-                    5 -> setShortDial(r)
-                    6 -> deleteCallHistoryEntry(r)
+                    5 -> {
+                        if (blocked) Store.unblockNumber(this, r.number) else Store.blockNumber(this, r.number)
+                        Toast.makeText(this, if (blocked) "Number unblocked." else "Number blocked.", Toast.LENGTH_SHORT).show()
+                    }
+                    6 -> setShortDial(r)
+                    7 -> deleteCallHistoryEntry(r)
                 }
             } catch (e: Exception) { Toast.makeText(this, "No app can do that", Toast.LENGTH_SHORT).show() }
         }.show()
