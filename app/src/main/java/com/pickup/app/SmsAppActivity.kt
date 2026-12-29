@@ -248,7 +248,56 @@ class SmsAppActivity : Activity() {
         root.addView(dock,LinearLayout.LayoutParams(-1,dp(58)).apply{topMargin=dp(6)})
         setContentView(root)
     }
-    /** Trash is indexed by immutable SMS provider row ID, never by phone number. */
+    /** Snapshot provider dates alongside IDs so recycled row IDs cannot target newer messages. */
+    private fun trashDateMap(): LinkedHashMap<Long, Long> {
+        val result = linkedMapOf<Long, Long>()
+        getSharedPreferences("callpilot_messages", MODE_PRIVATE)
+            .getString("trash_dates", "").orEmpty().lineSequence().forEach { line ->
+                val parts = line.split("|", limit = 2)
+                if (parts.size == 2) {
+                    val id = parts[0].toLongOrNull() ?: 0L
+                    val date = parts[1].toLongOrNull() ?: 0L
+                    if (id > 0L && date > 0L) result[id] = date
+                }
+            }
+        return result
+    }
+
+    private fun saveTrashDateMap(map: Map<Long, Long>) {
+        val raw = map.entries.joinToString("\n") { "${it.key}|${it.value}" }
+        getSharedPreferences("callpilot_messages", MODE_PRIVATE).edit().putString("trash_dates", raw).apply()
+    }
+
+    private fun currentSmsDates(ids: Collection<Long>): Map<Long, Long> {
+        if (ids.isEmpty()) return emptyMap()
+        val found = linkedMapOf<Long, Long>()
+        ids.toList().chunked(400).forEach { batch ->
+            try {
+                val marks = batch.joinToString(",") { "?" }
+                contentResolver.query(Telephony.Sms.CONTENT_URI,
+                    arrayOf(Telephony.Sms._ID, Telephony.Sms.DATE),
+                    "${Telephony.Sms._ID} IN ($marks)", batch.map { it.toString() }.toTypedArray(), null)?.use { cur ->
+                    while (cur.moveToNext()) found[cur.getLong(0)] = cur.getLong(1)
+                }
+            } catch (_: Exception) { }
+        }
+        return found
+    }
+
+    /** Deletes only rows whose provider ID AND original DATE still match the Trash snapshot. */
+    private fun deleteExactSmsRows(expectedDates: Map<Long, Long>): Int {
+        var deleted = 0
+        expectedDates.entries.toList().chunked(250).forEach { batch ->
+            if (batch.isEmpty()) return@forEach
+            val selection = batch.joinToString(" OR ") { "(${Telephony.Sms._ID}=? AND ${Telephony.Sms.DATE}=?)" }
+            val args = batch.flatMap { listOf(it.key.toString(), it.value.toString()) }.toTypedArray()
+            try { deleted += contentResolver.delete(Telephony.Sms.CONTENT_URI, selection, args) }
+            catch (_: Exception) { }
+        }
+        return deleted
+    }
+
+    /** Trash is indexed by provider row ID plus the message's original date, never by phone number alone. */
     private fun trashMap(): LinkedHashMap<Long, Long> {
         val now = System.currentTimeMillis()
         val prefs = getSharedPreferences("callpilot_messages", MODE_PRIVATE)
@@ -285,20 +334,37 @@ class SmsAppActivity : Activity() {
                 }
             } catch (_: Exception) { }
         }
+        val dates = trashDateMap()
+        // Reconcile every saved ID against its original provider date. A recycled ID is
+        // removed from Trash metadata without touching the newer message now using it.
+        val currentDates = currentSmsDates(result.keys)
+        result.keys.toList().forEach { id ->
+            val currentDate = currentDates[id]
+            if (currentDate == null) {
+                result.remove(id); dates.remove(id)
+            } else {
+                val expectedDate = dates[id]
+                if (expectedDate != null && expectedDate != currentDate) {
+                    result.remove(id); dates.remove(id)
+                } else if (expectedDate == null) {
+                    // Backfill legacy entries once; all newly trashed messages record this at move time.
+                    dates[id] = currentDate
+                }
+            }
+        }
         val expiredIds = result.filterValues { now - it >= 30L * 24 * 60 * 60 * 1000 }.keys.toList()
         if (expiredIds.isNotEmpty()) {
             val roleHeld = try { getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_SMS) } catch (_: Exception) { false }
             if (roleHeld) {
-                expiredIds.chunked(400).forEach { batch ->
-                    try {
-                        val marks = batch.joinToString(",") { "?" }
-                        contentResolver.delete(Telephony.Sms.CONTENT_URI,
-                            "${Telephony.Sms._ID} IN ($marks)", batch.map { it.toString() }.toTypedArray())
-                        batch.forEach { result.remove(it) }
-                    } catch (_: Exception) { }
+                val expected = expiredIds.mapNotNull { id -> dates[id]?.let { id to it } }.toMap()
+                deleteExactSmsRows(expected)
+                val after = currentSmsDates(expected.keys)
+                expected.forEach { (id, date) ->
+                    if (after[id] != date) { result.remove(id); dates.remove(id) }
                 }
             }
         }
+        saveTrashDateMap(dates)
         val cleaned = result.entries.joinToString("\n") { "${it.value}|m:${it.key}" }
         if (cleaned != raw) prefs.edit().putString("trash", cleaned).apply()
         return result
@@ -329,8 +395,11 @@ class SmsAppActivity : Activity() {
             return
         }
         val map = trashMap()
+        val dates = trashDateMap()
         val stamp = System.currentTimeMillis()
         ids.forEach { map[it] = stamp }
+        dates.putAll(currentSmsDates(ids))
+        saveTrashDateMap(dates)
         saveTrash(map)
         selectedAddresses.clear()
         selectionMode = false
@@ -360,7 +429,9 @@ class SmsAppActivity : Activity() {
             isClickable = true
             setOnClickListener {
                 val map = trashMap()
-                ids.forEach { map.remove(it) }
+                val dates = trashDateMap()
+                ids.forEach { map.remove(it); dates.remove(it) }
+                saveTrashDateMap(dates)
                 saveTrash(map)
                 undoRunnable?.let { undoHandler.removeCallbacks(it) }
                 undoBar?.let { root.removeView(it) }
@@ -382,8 +453,10 @@ class SmsAppActivity : Activity() {
 
     private fun restoreSelected() {
         val map = trashMap()
+        val dates = trashDateMap()
         val ids = messageIdsForAddresses(selectedAddresses)
-        ids.forEach { map.remove(it) }
+        ids.forEach { map.remove(it); dates.remove(it) }
+        saveTrashDateMap(dates)
         saveTrash(map)
         selectedAddresses.clear()
         selectionMode = false
@@ -431,15 +504,20 @@ class SmsAppActivity : Activity() {
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Delete permanently") { _, _ ->
                 try {
-                    var deleted = 0
-                    ids.chunked(400).forEach { batch ->
-                        val marks = batch.joinToString(",") { "?" }
-                        deleted += contentResolver.delete(Telephony.Sms.CONTENT_URI,
-                            "${Telephony.Sms._ID} IN ($marks)",
-                            batch.map { it.toString() }.toTypedArray())
+                    val dates = trashDateMap()
+                    val expected = ids.mapNotNull { id -> dates[id]?.let { id to it } }.toMap()
+                    val deleted = deleteExactSmsRows(expected)
+                    val after = currentSmsDates(expected.keys)
+                    val map = trashMap()
+                    val dateMap = trashDateMap()
+                    expected.forEach { (id, date) ->
+                        if (after[id] != date) { map.remove(id); dateMap.remove(id) }
                     }
-                    val remaining = trashMap().filterKeys { it !in ids }
-                    saveTrash(remaining)
+                    // Drop stale IDs even if an older installation had no date snapshot;
+                    // no provider row is deleted unless both ID and date were verified.
+                    ids.filter { it !in expected }.forEach { map.remove(it); dateMap.remove(it) }
+                    saveTrashDateMap(dateMap)
+                    saveTrash(map)
                     selectedAddresses.clear()
                     selectionMode = false
                     render()
