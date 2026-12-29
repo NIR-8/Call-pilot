@@ -68,6 +68,7 @@
         <receiver android:name=".ActionReceiver" android:exported="false"/>
         <receiver android:name=".SmsReceiver" android:exported="true" android:permission="android.permission.BROADCAST_SMS">
             <intent-filter android:priority="500"><action android:name="android.provider.Telephony.SMS_RECEIVED"/></intent-filter>
+            <intent-filter android:priority="500"><action android:name="android.provider.Telephony.SMS_DELIVER"/></intent-filter>
         </receiver>
         <receiver android:name=".MissedCallReceiver" android:exported="false">
             <intent-filter><action android:name="android.intent.action.PHONE_STATE"/></intent-filter>
