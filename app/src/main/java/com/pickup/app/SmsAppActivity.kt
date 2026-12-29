@@ -303,6 +303,7 @@ class SmsAppActivity : Activity() {
         val prefs = getSharedPreferences("callpilot_messages", MODE_PRIVATE)
         val raw = prefs.getString("trash", "").orEmpty()
         val result = linkedMapOf<Long, Long>()
+        val dates = trashDateMap()
         val legacyAddresses = mutableListOf<Pair<Long, String>>()
         raw.lineSequence().forEach { line ->
             val split = line.split("|", limit = 2)
@@ -325,16 +326,17 @@ class SmsAppActivity : Activity() {
                 contentResolver.query(Telephony.Sms.CONTENT_URI,
                     arrayOf(Telephony.Sms._ID, Telephony.Sms.DATE),
                     "${Telephony.Sms.ADDRESS}=?", arrayOf(address), null)?.use { cur ->
-                    val ids = mutableListOf<Long>()
                     while (cur.moveToNext()) {
-                        // Old trash entries are migrated only for messages that existed when moved.
-                        if (cur.getLong(1) <= stamp) ids.add(cur.getLong(0))
+                        // Preserve the provider date observed during address-based legacy migration.
+                        if (cur.getLong(1) <= stamp) {
+                            val id = cur.getLong(0)
+                            result[id] = stamp
+                            dates[id] = cur.getLong(1)
+                        }
                     }
-                    ids.forEach { result[it] = stamp }
                 }
             } catch (_: Exception) { }
         }
-        val dates = trashDateMap()
         // Reconcile every saved ID against its original provider date. A recycled ID is
         // removed from Trash metadata without touching the newer message now using it.
         val currentDates = currentSmsDates(result.keys)
@@ -346,10 +348,9 @@ class SmsAppActivity : Activity() {
                 val expectedDate = dates[id]
                 if (expectedDate != null && expectedDate != currentDate) {
                     result.remove(id); dates.remove(id)
-                } else if (expectedDate == null) {
-                    // Backfill legacy entries once; all newly trashed messages record this at move time.
-                    dates[id] = currentDate
                 }
+                // Older ID-only entries have no trustworthy original date. Keep them in
+                // Trash, but never auto-delete them: the ID may have been recycled.
             }
         }
         val expiredIds = result.filterValues { now - it >= 30L * 24 * 60 * 60 * 1000 }.keys.toList()
@@ -507,15 +508,16 @@ class SmsAppActivity : Activity() {
                     val dates = trashDateMap()
                     val expected = ids.mapNotNull { id -> dates[id]?.let { id to it } }.toMap()
                     val deleted = deleteExactSmsRows(expected)
-                    val after = currentSmsDates(expected.keys)
+                    val after = currentSmsDates(ids)
                     val map = trashMap()
                     val dateMap = trashDateMap()
                     expected.forEach { (id, date) ->
                         if (after[id] != date) { map.remove(id); dateMap.remove(id) }
                     }
-                    // Drop stale IDs even if an older installation had no date snapshot;
-                    // no provider row is deleted unless both ID and date were verified.
-                    ids.filter { it !in expected }.forEach { map.remove(it); dateMap.remove(it) }
+                    // ID-only legacy entries are retained because their original dates are
+                    // unknowable; deleting them could target a newer message after ID reuse.
+                    ids.filter { it !in expected && !after.containsKey(it) }
+                        .forEach { map.remove(it); dateMap.remove(it) }
                     saveTrashDateMap(dateMap)
                     saveTrash(map)
                     selectedAddresses.clear()
