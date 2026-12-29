@@ -105,9 +105,10 @@ class AssistantService : Service() {
         startAt = android.os.SystemClock.elapsedRealtime()
         val callWatchStarted = if (!demo) watchCall() else false
         if (!demo) startAnswerGestures()
-        if (customRingtone && !demo && !callWatchStarted) {
-            Store.log(this, "Call-state watcher could not start; using a five-minute ringtone safety stop.")
-            h.postDelayed({ if (!finished && !destroyed) { stopBackingMusic(); stopSelfResult(id) } }, 5 * 60_000L)
+        if (customRingtone && !demo) {
+            if (!callWatchStarted) Store.log(this, "Call-state watcher unavailable; a three-minute ringtone safety stop is active.")
+            // A hard cap is required even with a registered watcher in case the initial RINGING event is missed.
+            h.postDelayed({ if (!finished && !destroyed) { finished = true; stopBackingMusic(); stopSelfResult(id) } }, 3 * 60_000L)
         }
         // Start the selected ringtone immediately, before asynchronous TTS initialization.
         if (customRingtone) startBackingMusic()
@@ -206,6 +207,9 @@ class AssistantService : Service() {
      * Android decides how other audio apps and the telephony ringtone respond.
      */
     private fun requestAnnouncementAudioFocus() {
+        // In system-ringtone mode, requesting media focus can suppress the carrier ringtone.
+        // Keep focus management exclusively for CallPilot's own custom-ringtone mode.
+        if (!customRingtone) return
         val manager = getSystemService(AudioManager::class.java) ?: return
         audioManager = manager
         val mode = Store.sp(this).getInt("announcement_mix_mode", 0)
