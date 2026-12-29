@@ -407,7 +407,7 @@ class AssistantService : Service() {
         val manager = sensorManager ?: return
         val sensor = motionSensor ?: return
         val listener = gestureListener ?: return
-        if (!gestureRegistered && manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL)) {
+        if (!gestureRegistered && manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)) {
             gestureRegistered = true
         }
     }
