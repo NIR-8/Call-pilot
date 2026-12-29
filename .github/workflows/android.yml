@@ -3,7 +3,7 @@ name: Build CallPilot APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, 'auto/**']
     paths:
       - 'app/**'
       - '*.gradle.kts'
@@ -11,7 +11,7 @@ on:
       - 'settings.gradle.kts'
       - '.github/workflows/android.yml'
   pull_request:
-    branches: [main]
+    branches: [main, 'auto/fixes-2026-12-29']
     paths:
       - 'app/**'
       - '*.gradle.kts'
