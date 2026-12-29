@@ -709,8 +709,12 @@ class SmsAppActivity : Activity() {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 val oldKey = activeDraftKey
-                activeDraftKey = "draft_" + numberKeyForSearch(s?.toString().orEmpty()).ifBlank { "new" }
-                if (oldKey != activeDraftKey) prefs.edit().putString(oldKey, body.text.toString()).apply()
+                val nextKey = "draft_" + numberKeyForSearch(s?.toString().orEmpty()).ifBlank { "new" }
+                if (oldKey != nextKey) {
+                    prefs.edit().putString(oldKey, body.text.toString()).apply()
+                    activeDraftKey = nextKey
+                    prefs.getString(nextKey, null)?.let { savedDraft -> body.setText(savedDraft) }
+                }
             }
             override fun afterTextChanged(s: android.text.Editable?) {}
         })
