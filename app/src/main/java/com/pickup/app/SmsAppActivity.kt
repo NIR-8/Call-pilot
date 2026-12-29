@@ -257,7 +257,7 @@ class SmsAppActivity : Activity() {
             if (split.size == 2) {
                 val stamp = split[0].toLongOrNull() ?: 0L
                 val value = split[1]
-                val id = value.toLongOrNull()
+                val id = if (value.startsWith("m:")) value.substringAfter("m:").toLongOrNull() else null
                 if (now - stamp in 0..(30L * 24 * 60 * 60 * 1000)) {
                     if (id != null && id > 0L) result[id] = stamp
                     else {
@@ -278,7 +278,7 @@ class SmsAppActivity : Activity() {
                 }
             } catch (_: Exception) { }
         }
-        val cleaned = result.entries.joinToString("\n") { "${it.value}|${it.key}" }
+        val cleaned = result.entries.joinToString("\n") { "${it.value}|m:${it.key}" }
         if (cleaned != raw) prefs.edit().putString("trash", cleaned).apply()
         return result
     }
