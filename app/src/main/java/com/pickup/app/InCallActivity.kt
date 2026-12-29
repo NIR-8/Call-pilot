@@ -214,6 +214,7 @@ class InCallActivity : Activity() {
         if (call == null) {
             title.text = "Call ended"; state.text = " "
             callerNumber.text = ""
+            applyProximityState()
             if (!finishPending) {
                 finishPending = true
                 handler.postDelayed({ if (!isFinishing) finish() }, 900)
