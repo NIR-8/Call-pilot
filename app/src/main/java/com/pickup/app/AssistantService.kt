@@ -106,7 +106,8 @@ class AssistantService : Service() {
         val callWatchStarted = if (!demo) watchCall() else false
         if (!demo) startAnswerGestures()
         if (customRingtone && !demo && !callWatchStarted) {
-            Store.log(this, "Call-state watcher could not start; custom ringtone will stop at its safety timeout.")
+            Store.log(this, "Call-state watcher could not start; using a five-minute ringtone safety stop.")
+            h.postDelayed({ if (!finished && !destroyed) { stopBackingMusic(); stopSelfResult(id) } }, 5 * 60_000L)
         }
         // Start the selected ringtone immediately, before asynchronous TTS initialization.
         if (customRingtone) startBackingMusic()
