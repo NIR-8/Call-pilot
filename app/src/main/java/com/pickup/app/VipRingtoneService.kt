@@ -61,6 +61,15 @@ class VipRingtoneService : Service() {
                 .build()
             startForeground(NOTIFICATION_ID, notification)
 
+            // Refuse playback unless call-state observation is available; otherwise an
+            // answered call could leave the alarm running until the three-minute failsafe.
+            val canObserveCall = checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                try { getSystemService(android.app.role.RoleManager::class.java)
+                    ?.isRoleHeld(android.app.role.RoleManager.ROLE_DIALER) == true } catch (_: Exception) { false }
+            if (!canObserveCall || !watchCallState()) {
+                throw SecurityException("Default Phone role and Phone state permission are required")
+            }
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                 ?: throw IllegalStateException("No ringtone is configured")
@@ -75,8 +84,7 @@ class VipRingtoneService : Service() {
             if (ringtone?.isPlaying != true) throw IllegalStateException("Android refused alarm playback")
 
             startAlarmVibration()
-            // Hard cap applies even when registration succeeds: a missed RINGING callback must not ring forever.
-            watchCallState()
+            // Keep a hard cap even with call-state observation, as a final failsafe.
             handler.postDelayed(timeout, MAX_RING_DURATION_MS)
             return START_NOT_STICKY
         } catch (e: Exception) {
