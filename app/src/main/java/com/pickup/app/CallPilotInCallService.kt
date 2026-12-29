@@ -58,7 +58,7 @@ class CallPilotInCallService : InCallService() {
     private fun pending(action: String, call: Call): PendingIntent {
         val number = call.details.handle?.schemeSpecificPart.orEmpty()
         val intent = Intent(this, ActionReceiver::class.java).setAction(action).putExtra("number", number)
-        return PendingIntent.getBroadcast(this, action.hashCode(), intent,
+        return PendingIntent.getBroadcast(this, 31 * action.hashCode() + number.hashCode(), intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
