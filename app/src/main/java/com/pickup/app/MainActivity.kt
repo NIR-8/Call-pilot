@@ -547,6 +547,10 @@ class MainActivity : Activity() {
                 startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_DIALER), 83)
             } else Toast.makeText(this, "Android does not offer the default Phone role on this device.", Toast.LENGTH_LONG).show()
         }, lp(t = 8))
+        setup.addView(btn("Allow VIP alarm sound during Do Not Disturb") {
+            try { startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+            catch (_: Exception) { Toast.makeText(this, "Open Android Special app access and allow Do Not Disturb access for CallPilot.", Toast.LENGTH_LONG).show() }
+        }, lp(t = 8))
         setup.addView(tv("Keep your current Messages app as the default for now. CallPilot's MMS handling is not implemented yet, so taking the SMS role could lose picture messages.", 13f, cBad), lp(t = 8))
         setup.addView(btn("Review Android default apps") {
             startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
@@ -1158,6 +1162,7 @@ class MainActivity : Activity() {
             Triple(perm(Manifest.permission.CAMERA), "Torch control (Camera permission)", true),
             Triple(perm(Manifest.permission.ACCESS_FINE_LOCATION) || perm(Manifest.permission.ACCESS_COARSE_LOCATION), "Find my device (Location permission)", true),
             Triple(getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_CALL_SCREENING), "Call screening app", true),
+            Triple(getSystemService(android.app.NotificationManager::class.java).isNotificationPolicyAccessGranted, "Do Not Disturb alarm access", true),
             Triple(!getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_SMS), "System Messages remains default (recommended until MMS support)", false),
             Triple(android.os.Build.VERSION.SDK_INT >= 29 && getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_DIALER), "Default Phone app (CallPilot dialer)", true),
             Triple(getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName), "Battery unrestricted", true),
