@@ -375,8 +375,16 @@ class SmsAppActivity : Activity() {
     }
 
     private fun saveTrash(map: Map<Long, Long>) {
-        val raw = map.entries.joinToString("\n") { "${it.value}|m:${it.key}" }
-        getSharedPreferences("callpilot_messages", MODE_PRIVATE).edit().putString("trash", raw).apply()
+        val prefs = getSharedPreferences("callpilot_messages", MODE_PRIVATE)
+        // Keep legacy address-based entries until their provider migration has succeeded.
+        // A failed migration query must not let Undo/Restore/Move discard hidden messages.
+        val legacyEntries = prefs.getString("trash", "").orEmpty().lineSequence()
+            .filter { line ->
+                val value = line.substringAfter("|", "")
+                line.contains("|") && !value.startsWith("m:") && value.isNotBlank()
+            }.toList()
+        val currentEntries = map.entries.map { "${it.value}|m:${it.key}" }
+        prefs.edit().putString("trash", (currentEntries + legacyEntries).joinToString("\n")).apply()
     }
 
     private fun messageIdsForAddresses(addresses: Set<String>): Set<Long> {
@@ -405,8 +413,10 @@ class SmsAppActivity : Activity() {
         }
         val map = trashMap()
         val dates = trashDateMap()
+        // Undo must remove only rows newly added by this action, never older Trash entries.
+        val newlyTrashedIds = ids - map.keys
         val stamp = System.currentTimeMillis()
-        ids.forEach { id -> map.putIfAbsent(id, stamp) }
+        newlyTrashedIds.forEach { id -> map[id] = stamp }
         verifiedDates.forEach { (id, date) -> dates.putIfAbsent(id, date) }
         saveTrashDateMap(dates)
         saveTrash(map)
@@ -414,7 +424,7 @@ class SmsAppActivity : Activity() {
         selectionMode = false
         showTrash = false
         render()
-        showUndoBar(ids)
+        if (newlyTrashedIds.isNotEmpty()) showUndoBar(newlyTrashedIds)
     }
 
     private fun showUndoBar(ids: Set<Long>) {
