@@ -25,7 +25,7 @@ class VipRingtoneService : Service() {
         const val ACTION_STOP = "com.pickup.app.VIP_RING_STOP"
         private const val CHANNEL = "callpilot_vip_alarm"
         private const val NOTIFICATION_ID = 7341
-        private const val MAX_RING_MS = 120_000L
+        private const val WATCHER_FAILSAFE_MS = 5 * 60_000L
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -34,7 +34,6 @@ class VipRingtoneService : Service() {
     private var phoneCallback: TelephonyCallback? = null
     private var legacyListener: PhoneStateListener? = null
     private var sawRinging = false
-    private val startedAt = android.os.SystemClock.elapsedRealtime()
     private val timeout = Runnable { stopSelf() }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -76,9 +75,7 @@ class VipRingtoneService : Service() {
             if (ringtone?.isPlaying != true) throw IllegalStateException("Android refused alarm playback")
 
             startAlarmVibration()
-            watchCallState()
-            handler.removeCallbacks(timeout)
-            handler.postDelayed(timeout, MAX_RING_MS)
+            if (!watchCallState()) handler.postDelayed(timeout, WATCHER_FAILSAFE_MS)
             return START_NOT_STICKY
         } catch (e: Exception) {
             android.util.Log.w("CallPilotVipRing", "VIP alarm ringtone failed", e)
@@ -103,9 +100,9 @@ class VipRingtoneService : Service() {
         }
     }
 
-    private fun watchCallState() {
-        if (checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
-        try {
+    private fun watchCallState(): Boolean {
+        if (checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) != android.content.pm.PackageManager.PERMISSION_GRANTED) return false
+        return try {
             val tm = getSystemService(TelephonyManager::class.java)
             if (Build.VERSION.SDK_INT >= 31) {
                 val callback = object : TelephonyCallback(), TelephonyCallback.CallStateListener {
@@ -117,6 +114,7 @@ class VipRingtoneService : Service() {
                 }
                 phoneCallback = callback
                 tm.registerTelephonyCallback(mainExecutor, callback)
+                true
             } else {
                 @Suppress("DEPRECATION")
                 val listener = object : PhoneStateListener() {
@@ -129,9 +127,11 @@ class VipRingtoneService : Service() {
                 legacyListener = listener
                 @Suppress("DEPRECATION")
                 tm.listen(listener, PhoneStateListener.LISTEN_CALL_STATE)
+                true
             }
         } catch (e: Exception) {
             android.util.Log.w("CallPilotVipRing", "Call-state listener unavailable", e)
+            false
         }
     }
 
