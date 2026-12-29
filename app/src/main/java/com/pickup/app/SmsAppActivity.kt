@@ -670,17 +670,21 @@ class SmsAppActivity : Activity() {
             }
             val rowUri = try { contentResolver.insert(Telephony.Sms.Outbox.CONTENT_URI, values) } catch (_: Exception) { null }
             messageId = rowUri?.lastPathSegment?.toLongOrNull() ?: -1L
-            val requestBase = (if (messageId > 0L) messageId else now).toInt()
             val sentIntents = ArrayList<android.app.PendingIntent>()
             val deliveryIntents = ArrayList<android.app.PendingIntent>()
             for (part in parts.indices) {
+                // PendingIntent identity ignores extras. A stable unique data URI prevents
+                // multipart parts and separate messages from replacing one another.
+                val callbackKey = "$now-$messageId-$part"
                 val sent = Intent(this, ActionReceiver::class.java).setAction("SMS_SENT")
+                    .setData(android.net.Uri.parse("callpilot://sms-callback/$callbackKey/sent"))
                     .putExtra("number", dest).putExtra("message_id", messageId)
                 val delivered = Intent(this, ActionReceiver::class.java).setAction("SMS_DELIVERED")
+                    .setData(android.net.Uri.parse("callpilot://sms-callback/$callbackKey/delivered"))
                     .putExtra("number", dest).putExtra("message_id", messageId)
-                sentIntents.add(android.app.PendingIntent.getBroadcast(this, requestBase + part * 2, sent,
+                sentIntents.add(android.app.PendingIntent.getBroadcast(this, 0, sent,
                     android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE))
-                deliveryIntents.add(android.app.PendingIntent.getBroadcast(this, requestBase + part * 2 + 1, delivered,
+                deliveryIntents.add(android.app.PendingIntent.getBroadcast(this, 0, delivered,
                     android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE))
             }
             if (parts.size > 1) manager.sendMultipartTextMessage(dest, null, parts, sentIntents, deliveryIntents)
