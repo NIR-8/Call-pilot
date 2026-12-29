@@ -47,9 +47,7 @@ class CallScreener : CallScreeningService() {
         // permission and the default Phone role, fail closed and preserve system vibration.
         val canObserveCall = ContextCompat.checkSelfPermission(
             this, android.Manifest.permission.READ_PHONE_STATE
-        ) == PackageManager.PERMISSION_GRANTED &&
-            try { getSystemService(android.app.role.RoleManager::class.java)
-                ?.isRoleHeld(android.app.role.RoleManager.ROLE_DIALER) == true } catch (_: Exception) { false }
+        ) == PackageManager.PERMISSION_GRANTED
         if (!canObserveCall) {
             Store.log(this, "VIP alarm skipped: make CallPilot the default Phone app and grant Phone state permission.")
             return false
