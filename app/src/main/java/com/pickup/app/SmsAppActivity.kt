@@ -114,7 +114,7 @@ class SmsAppActivity : Activity() {
                 background = surface(Color.WHITE, 13, Color.rgb(229, 229, 234))
             }
             if (showTrash) root.addView(TextView(this).apply {
-                text = "Recycle bin • 30-day hold. Trash tracks individual message IDs, so newer messages from the same number stay in Inbox."
+                text = "Recycle bin • messages stay hidden until restored or permanently emptied. Trash tracks individual message IDs, so newer messages from the same number stay in Inbox."
                 textSize = 12f; setTextColor(muted); setPadding(dp(4), 0, dp(4), dp(8))
             })
             if (!showTrash && !selectionMode) {
