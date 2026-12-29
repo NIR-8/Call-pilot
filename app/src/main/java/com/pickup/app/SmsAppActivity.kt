@@ -742,4 +742,11 @@ class SmsAppActivity : Activity() {
             }
     }
 
+    override fun onDestroy() {
+        undoRunnable?.let { undoHandler.removeCallbacks(it) }
+        undoRunnable = null
+        undoBar = null
+        super.onDestroy()
+    }
 
+}
