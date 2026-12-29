@@ -81,11 +81,29 @@ class LiveService : Service() {
     override fun onBind(i: Intent?): IBinder? = null
 
     override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
+        if (i?.action == ACTION_PAUSE) {
+            Store.sp(this).edit().putBoolean("live_cmds", false).apply()
+            stopSelf()
+            return START_NOT_STICKY
+        }
         try {
             getSystemService(NotificationManager::class.java)
                 .createNotificationChannel(NotificationChannel(CH, "Remote link", NotificationManager.IMPORTANCE_MIN))
+            val openApp = PendingIntent.getActivity(
+                this, 81, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val pauseLink = PendingIntent.getService(
+                this, 82, Intent(this, LiveService::class.java).setAction(ACTION_PAUSE),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
             val n = NotificationCompat.Builder(this, CH).setSmallIcon(android.R.drawable.ic_menu_share)
-                .setContentTitle("CallPilot is connected").setContentText("Ready for commands from your website")
+                .setContentTitle("CallPilot remote link is active")
+                .setContentText("Tap to open CallPilot · Website commands enabled")
+                .setContentIntent(openApp)
+                .addAction(android.R.drawable.ic_media_pause, "Pause link", pauseLink)
+                .setCategory(NotificationCompat.CATEGORY_SERVICE)
+                .setOnlyAlertOnce(true)
                 .setOngoing(true).setPriority(NotificationCompat.PRIORITY_MIN).build()
             if (Build.VERSION.SDK_INT >= 34) startForeground(8, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(8, n)
         } catch (e: Exception) { stopSelf(); return START_NOT_STICKY }
@@ -119,6 +137,7 @@ class LiveService : Service() {
 
     companion object {
         private const val CH = "pickup_live"
+        private const val ACTION_PAUSE = "com.pickup.app.action.PAUSE_REMOTE_LINK"
 
         /** Starts the link when both "Send call log to website" and "Instant commands" are on, stops it otherwise. */
         fun sync(c: Context) {
