@@ -31,8 +31,18 @@ class ActionReceiver : BroadcastReceiver() {
                             }
                         } else c.contentResolver.update(Telephony.Sms.CONTENT_URI, values,
                             "${Telephony.Sms._ID}=?", arrayOf(messageId.toString()))
+                    } else if (success) {
+                        val currentStatus = c.contentResolver.query(Telephony.Sms.CONTENT_URI,
+                            arrayOf(Telephony.Sms.STATUS), "${Telephony.Sms._ID}=?",
+                            arrayOf(messageId.toString()), null)?.use { cur -> if (cur.moveToFirst()) cur.getInt(0) else Telephony.Sms.STATUS_NONE }
+                            ?: Telephony.Sms.STATUS_NONE
+                        if (currentStatus != Telephony.Sms.STATUS_FAILED) {
+                            values.put(Telephony.Sms.STATUS, Telephony.Sms.STATUS_COMPLETE)
+                            c.contentResolver.update(Telephony.Sms.CONTENT_URI, values,
+                                "${Telephony.Sms._ID}=?", arrayOf(messageId.toString()))
+                        }
                     } else {
-                        values.put(Telephony.Sms.STATUS, if (success) Telephony.Sms.STATUS_COMPLETE else Telephony.Sms.STATUS_FAILED)
+                        values.put(Telephony.Sms.STATUS, Telephony.Sms.STATUS_FAILED)
                         c.contentResolver.update(Telephony.Sms.CONTENT_URI, values,
                             "${Telephony.Sms._ID}=?", arrayOf(messageId.toString()))
                     }
