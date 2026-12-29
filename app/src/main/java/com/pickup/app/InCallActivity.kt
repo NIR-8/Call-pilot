@@ -7,6 +7,13 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.content.Context
+import android.net.Uri
 import android.telecom.Call
 import android.telecom.CallAudioState
 import android.view.Gravity
@@ -26,6 +33,10 @@ class InCallActivity : Activity() {
     private lateinit var muteButton: TextView
     private lateinit var speakerButton: TextView
     private lateinit var holdButton: TextView
+    private lateinit var mergeButton: TextView
+    private var proximityManager: SensorManager? = null
+    private var proximityListener: SensorEventListener? = null
+    private var proximityWakeLock: PowerManager.WakeLock? = null
     private var speakerEnabled = false
     private var muted = false
     private var held = false
@@ -104,17 +115,8 @@ class InCallActivity : Activity() {
             muted = !(service?.callAudioState?.isMuted ?: muted)
             service?.setMuted(muted); updateControls()
         }
-        speakerButton = control("Speaker") {
-            speakerEnabled = !speakerEnabled
-            val service = CallSession.service
-            val audio = service?.callAudioState
-            if (speakerEnabled && audio != null && (audio.supportedRouteMask and CallAudioState.ROUTE_SPEAKER) == 0) {
-                speakerEnabled = false
-                Toast.makeText(this, "Speaker route is unavailable", Toast.LENGTH_SHORT).show()
-            } else {
-                service?.setAudioRoute(if (speakerEnabled) CallAudioState.ROUTE_SPEAKER else CallAudioState.ROUTE_EARPIECE)
-            }
-            updateControls()
+        speakerButton = control("Audio: Earpiece") {
+            cycleAudioRoute()
         }
         rowOne.addView(muteButton, LinearLayout.LayoutParams(0, dp(58), 1f).apply { rightMargin = dp(7) })
         rowOne.addView(speakerButton, LinearLayout.LayoutParams(0, dp(58), 1f).apply { leftMargin = dp(7) })
@@ -132,6 +134,22 @@ class InCallActivity : Activity() {
             keypadPanel.visibility = if (keypadPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }, LinearLayout.LayoutParams(0, dp(58), 1f).apply { leftMargin = dp(7) })
         root.addView(rowTwo, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+
+        val rowThree = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        rowThree.addView(control("Add call") {
+            try { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:"))) }
+            catch (_: Exception) { Toast.makeText(this, "Dialer is unavailable", Toast.LENGTH_SHORT).show() }
+        }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { rightMargin = dp(7) })
+        mergeButton = control("Merge calls") {
+            val active = CallSession.currentCall
+            val other = active?.conferenceableCalls?.firstOrNull()
+            if (active != null && other != null) {
+                try { active.conference(other) }
+                catch (_: Exception) { Toast.makeText(this, "This carrier does not support merging these calls", Toast.LENGTH_LONG).show() }
+            } else Toast.makeText(this, "No mergeable call is available", Toast.LENGTH_SHORT).show()
+        }
+        rowThree.addView(mergeButton, LinearLayout.LayoutParams(0, dp(52), 1f).apply { leftMargin = dp(7) })
+        root.addView(rowThree, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
 
         keypadPanel = GridLayout(this).apply { columnCount = 3; visibility = View.GONE }
         "123456789*0#".forEach { digit ->
@@ -155,11 +173,38 @@ class InCallActivity : Activity() {
         update()
     }
 
+    private fun routeName(route: Int): String = when (route) {
+        CallAudioState.ROUTE_BLUETOOTH -> "Bluetooth"
+        CallAudioState.ROUTE_SPEAKER -> "Speaker"
+        CallAudioState.ROUTE_WIRED_HEADSET -> "Headset"
+        else -> "Earpiece"
+    }
+
+    private fun cycleAudioRoute() {
+        val service = CallSession.service ?: return
+        val audio = service.callAudioState ?: return
+        val routes = listOf(
+            CallAudioState.ROUTE_BLUETOOTH,
+            CallAudioState.ROUTE_WIRED_HEADSET,
+            CallAudioState.ROUTE_SPEAKER,
+            CallAudioState.ROUTE_EARPIECE
+        ).filter { (audio.supportedRouteMask and it) != 0 }
+        if (routes.isEmpty()) {
+            Toast.makeText(this, "No alternate audio route is available", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val currentIndex = routes.indexOf(audio.route)
+        val next = routes[(currentIndex + 1).mod(routes.size)]
+        service.setAudioRoute(next)
+        updateControls()
+    }
+
     private fun updateControls() {
         muteButton.text = if (CallSession.service?.callAudioState?.isMuted == true) "Unmute" else "Mute"
-        speakerEnabled = ((CallSession.service?.callAudioState?.route ?: 0) and CallAudioState.ROUTE_SPEAKER) != 0
-        speakerButton.text = if (speakerEnabled) "Speaker on" else "Speaker"
+        val route = CallSession.service?.callAudioState?.route ?: CallAudioState.ROUTE_EARPIECE
+        speakerButton.text = "Audio: " + routeName(route)
         holdButton.text = if (CallSession.currentCall?.state == Call.STATE_HOLDING || held) "Resume" else "Hold"
+        mergeButton.visibility = if (CallSession.currentCall?.conferenceableCalls?.isNotEmpty() == true) View.VISIBLE else View.INVISIBLE
     }
 
     private fun update() {
@@ -203,7 +248,38 @@ class InCallActivity : Activity() {
         return super.onKeyDown(keyCode, event)
     }
 
-    override fun onResume() { super.onResume(); handler.post(refresh) }
-    override fun onPause() { handler.removeCallbacks(refresh); super.onPause() }
-    override fun onDestroy() { handler.removeCallbacksAndMessages(null); super.onDestroy() }
+    private fun registerProximity() {
+        val manager = getSystemService(SensorManager::class.java) ?: return
+        val sensor = manager.getDefaultSensor(Sensor.TYPE_PROXIMITY) ?: return
+        val power = getSystemService(PowerManager::class.java) ?: return
+        if (!power.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) return
+        proximityWakeLock = power.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "$packageName:call-proximity")
+        val listener = object : SensorEventListener {
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+            override fun onSensorChanged(event: SensorEvent) {
+                val active = CallSession.currentCall?.state == Call.STATE_ACTIVE
+                val near = event.values.firstOrNull()?.let { it < sensor.maximumRange } == true
+                val wakeLock = proximityWakeLock ?: return
+                try {
+                    if (active && near && !wakeLock.isHeld) wakeLock.acquire(10 * 60 * 1000L)
+                    else if ((!active || !near) && wakeLock.isHeld) wakeLock.release()
+                } catch (_: Exception) { }
+            }
+        }
+        proximityManager = manager
+        proximityListener = listener
+        manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL)
+    }
+
+    private fun unregisterProximity() {
+        try { proximityListener?.let { proximityManager?.unregisterListener(it) } } catch (_: Exception) { }
+        proximityListener = null
+        proximityManager = null
+        try { proximityWakeLock?.let { if (it.isHeld) it.release() } } catch (_: Exception) { }
+        proximityWakeLock = null
+    }
+
+    override fun onResume() { super.onResume(); registerProximity(); handler.post(refresh) }
+    override fun onPause() { handler.removeCallbacks(refresh); unregisterProximity(); super.onPause() }
+    override fun onDestroy() { handler.removeCallbacksAndMessages(null); unregisterProximity(); super.onDestroy() }
 }
