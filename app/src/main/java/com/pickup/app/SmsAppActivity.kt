@@ -273,10 +273,14 @@ class SmsAppActivity : Activity() {
         // Migrate old address-based Trash entries once, snapshotting only rows that exist now.
         legacyAddresses.forEach { (stamp, address) ->
             try {
-                contentResolver.query(Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms._ID),
+                contentResolver.query(Telephony.Sms.CONTENT_URI,
+                    arrayOf(Telephony.Sms._ID, Telephony.Sms.DATE),
                     "${Telephony.Sms.ADDRESS}=?", arrayOf(address), null)?.use { cur ->
                     val ids = mutableListOf<Long>()
-                    while (cur.moveToNext()) ids.add(cur.getLong(0))
+                    while (cur.moveToNext()) {
+                        // Old trash entries are migrated only for messages that existed when moved.
+                        if (cur.getLong(1) <= stamp) ids.add(cur.getLong(0))
+                    }
                     ids.forEach { result[it] = stamp }
                 }
             } catch (_: Exception) { }
