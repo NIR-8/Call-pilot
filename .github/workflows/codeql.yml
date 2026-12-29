@@ -13,9 +13,9 @@ name: "CodeQL Advanced"
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "auto/**" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "auto/fixes-2026-12-29" ]
   schedule:
     - cron: '45 2 * * 0'
 
