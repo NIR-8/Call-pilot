@@ -69,22 +69,12 @@ class ActionReceiver : BroadcastReceiver() {
                 if (!success || pdu == null) null
                 else SmsMessage.createFromPdu(pdu, format)?.status
             } catch (_: Exception) { null }
-            val partState = when {
-                !success -> "failed"
-                reportStatus == null -> "pending"
-                reportStatus in 0x00..0x1F -> "delivered"
-                reportStatus in 0x20..0x3F -> "pending"
-                else -> "failed"
-            }
+            val partState = if (!success) "failed" else SmsDeliveryStatus.fromTpStatus(reportStatus)
             prefs.edit().putString("sms_delivery_${messageKey}_$part", partState).apply()
             val deliveryParts = (0 until partCount).map {
                 prefs.getString("sms_delivery_${messageKey}_$it", null)
             }
-            val aggregate = when {
-                deliveryParts.any { it == "failed" } -> "failed"
-                deliveryParts.all { it == "delivered" } -> "delivered"
-                else -> "pending"
-            }
+            val aggregate = SmsDeliveryStatus.aggregate(deliveryParts, partCount)
             if (messageId > 0L) {
                 prefs.edit().putString("delivery_status_$messageId", aggregate).apply()
                 // Provider writes are best-effort; the local verified aggregate drives the UI.
