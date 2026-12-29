@@ -284,7 +284,7 @@ class SmsAppActivity : Activity() {
     }
 
     private fun saveTrash(map: Map<Long, Long>) {
-        val raw = map.entries.joinToString("\n") { "${it.value}|${it.key}" }
+        val raw = map.entries.joinToString("\n") { "${it.value}|m:${it.key}" }
         getSharedPreferences("callpilot_messages", MODE_PRIVATE).edit().putString("trash", raw).apply()
     }
 
