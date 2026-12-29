@@ -1,6 +1,7 @@
 package com.pickup.app
 
 import android.media.AudioManager
+import android.app.NotificationManager
 import android.provider.Settings
 import android.content.Intent
 import android.os.Build
@@ -23,6 +24,42 @@ class CallScreener : CallScreeningService() {
     }
 
     private fun ringOut() = true
+
+    /** Alarm audio may bypass DND only when the user granted policy access and permits alarms. */
+    private fun canPlayVipAlarm(): Boolean {
+        return try {
+            val audio = getSystemService(AudioManager::class.java)
+            if (audio.ringerMode != AudioManager.RINGER_MODE_VIBRATE) return false
+            val manager = getSystemService(NotificationManager::class.java)
+            val filter = manager.currentInterruptionFilter
+            if (filter == NotificationManager.INTERRUPTION_FILTER_ALL) return true
+            if (filter == NotificationManager.INTERRUPTION_FILTER_ALARMS) return true
+            if (filter != NotificationManager.INTERRUPTION_FILTER_PRIORITY ||
+                !manager.isNotificationPolicyAccessGranted) return false
+            (manager.notificationPolicy.priorityCategories and
+                NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS) != 0
+        } catch (_: Exception) { false }
+    }
+
+    private fun startVipAlarm(): Boolean {
+        if (!canPlayVipAlarm()) return false
+        // The alarm must be stoppable when the call is answered. Without Phone state
+        // permission and the default Phone role, fail closed and preserve system vibration.
+        val canObserveCall = ContextCompat.checkSelfPermission(
+            this, android.Manifest.permission.READ_PHONE_STATE
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!canObserveCall) {
+            Store.log(this, "VIP alarm skipped: make CallPilot the default Phone app and grant Phone state permission.")
+            return false
+        }
+        return try {
+            ContextCompat.startForegroundService(this, Intent(this, VipRingtoneService::class.java))
+            true
+        } catch (e: Exception) {
+            Store.log(this, "VIP alarm ringtone could not start: ${e.javaClass.simpleName}")
+            false
+        }
+    }
 
     /** Never speak over a silent/vibrate phone or while Android Do Not Disturb is active. */
     // Keep this check fail-closed: if the device's audio policy cannot be read, preserve ringing only.
@@ -79,13 +116,20 @@ class CallScreener : CallScreeningService() {
             }
         }
         Store.log(this, "Incoming call from ${Notifier.name(this, number)}")
+        if (Store.isBlocked(this, number)) {
+            Store.markScreened(this, number)
+            Store.addHandled(this, number, "Blocked number")
+            Store.log(this, "  -> blocked number rejected")
+            respond(details, CallResponse.Builder().setDisallowCall(true).setRejectCall(true).setSkipNotification(true).build())
+            return
+        }
         val k = Store.key(number)
         val seen = Store.seenRecently(this, k, 180_000L)
         val sub = subId(details.accountHandle)
         if (sub != null) Store.rememberSub(this, k, sub)
 
         if (Store.flag(this, "vipring", true) && Store.isVip(this, number)) {
-            Store.log(this, "  -> VIP, rang normally")
+            Store.log(this, "  -> VIP call bypassed call screening")
             if (Store.flag(this, "viptext", true)) {
                 val vSch = Store.activeSchedule(this)
                 if (vSch != null && vSch != 1 && Store.shouldTextVip(this, k)) {
@@ -94,7 +138,21 @@ class CallScreener : CallScreeningService() {
                     Store.log(this, if (queued) "  -> VIP courtesy SMS queued" else "  ! VIP courtesy SMS could not be queued")
                 }
             }
-            respond(details, allow); return
+            val phoneState = try { getSystemService(TelephonyManager::class.java).callState } catch (_: Exception) { TelephonyManager.CALL_STATE_IDLE }
+            val vibrateMode = getSystemService(AudioManager::class.java).ringerMode == AudioManager.RINGER_MODE_VIBRATE
+            if (phoneState == TelephonyManager.CALL_STATE_OFFHOOK) {
+                Store.log(this, "  -> VIP call arrived during another active call; preserving normal call-waiting behavior")
+                respond(details, allow)
+            } else if (vibrateMode && startVipAlarm()) {
+                // Do not silence the carrier path: the alarm service starts asynchronously and may still fail.
+                // In vibrate mode this preserves the device's original vibration as a safe fallback.
+                respond(details, allow)
+                Store.log(this, "  -> VIP alarm ringtone requested; system vibration fallback preserved")
+            } else {
+                if (vibrateMode) Store.log(this, "  -> VIP system vibration preserved; alarm playback unavailable or blocked by Do Not Disturb")
+                respond(details, allow)
+            }
+            return
         }
         if (Store.flag(this, "repeat", true) && seen) {
             Store.log(this, "  -> called again within 3 min, rang normally")

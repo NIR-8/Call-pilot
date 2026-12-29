@@ -55,6 +55,7 @@ class AssistantService : Service() {
     private var lastY = 0f
     private var lastZ = 0f
     private var gestureListener: SensorEventListener? = null
+    private var gestureRegistered = false
 
     override fun onBind(i: Intent?): IBinder? = null
 
@@ -66,6 +67,7 @@ class AssistantService : Service() {
         tts = null
         mp = null
         backingMusic = null
+        releaseAnnouncementAudioFocus()
         try {
             val previous = tcb
             val tm = getSystemService(TelephonyManager::class.java)
@@ -104,9 +106,19 @@ class AssistantService : Service() {
         startAt = android.os.SystemClock.elapsedRealtime()
         val callWatchStarted = if (!demo) watchCall() else false
         if (!demo) startAnswerGestures()
-        if (customRingtone && !demo && !callWatchStarted) {
-            Store.log(this, "Call-state watcher could not start; custom ringtone will stop at its safety timeout.")
-        }
+        if (!callWatchStarted && !demo) Store.log(this, "Call-state watcher unavailable; a three-minute service safety stop is active.")
+        // Always cap service lifetime, including system-ringtone mode and motion gestures.
+        // A missed telephony callback must never leave a foreground service or sensor alive.
+        h.postDelayed({
+            if (!finished && !destroyed) {
+                finished = true
+                stopAnswerGestures()
+                stopBackingMusic()
+                releaseAnnouncementAudioFocus()
+                try { tts?.stop(); mp?.stop() } catch (_: Exception) { }
+                stopSelfResult(id)
+            }
+        }, 3 * 60_000L)
         // Start the selected ringtone immediately, before asynchronous TTS initialization.
         if (customRingtone) startBackingMusic()
         lateinit var createdTts: TextToSpeech
@@ -114,15 +126,6 @@ class AssistantService : Service() {
             if (tts === createdTts) onTtsInit(status, createdTts)
         }
         tts = createdTts
-        // A missing/failed phone-state callback must never leave a looping ringtone
-        // running forever. Normal call-state events stop it sooner when available.
-        h.postDelayed({
-            if (!finished && !destroyed) {
-                if (customRingtone) Store.log(this, "Custom ringtone safety timeout reached; stopping ringtone playback.")
-                stopBackingMusic()
-                stopSelfResult(id)
-            }
-        }, 60_000L)
         return START_NOT_STICKY
     }
 
@@ -154,7 +157,17 @@ class AssistantService : Service() {
         tts?.setPitch(1.0f)
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(u: String?) {}
-            override fun onError(u: String?) { h.post { if (tts === source && !customRingtone) stopSelf() } }
+            override fun onError(u: String?) {
+                h.post {
+                    if (tts === source) {
+                        releaseAnnouncementAudioFocus()
+                        if (!customRingtone) {
+                            stopBackingMusic()
+                            stopSelf()
+                        }
+                    }
+                }
+            }
             override fun onDone(u: String?) {
                 h.post {
                     if (tts === source && u == "announcement") {
@@ -203,6 +216,9 @@ class AssistantService : Service() {
      * Android decides how other audio apps and the telephony ringtone respond.
      */
     private fun requestAnnouncementAudioFocus() {
+        // In system-ringtone mode, requesting media focus can suppress the carrier ringtone.
+        // Keep focus management exclusively for CallPilot's own custom-ringtone mode.
+        if (!customRingtone) return
         val manager = getSystemService(AudioManager::class.java) ?: return
         audioManager = manager
         val mode = Store.sp(this).getInt("announcement_mix_mode", 0)
@@ -255,7 +271,7 @@ class AssistantService : Service() {
             m.setDataSource(f.absolutePath)
             m.setOnCompletionListener { f.delete(); if (!customRingtone) stopBackingMusic(); releaseAnnouncementAudioFocus(); if (!customRingtone) stopSelf() }
             m.setOnErrorListener { _, _, _ -> f.delete(); if (!customRingtone) stopBackingMusic(); releaseAnnouncementAudioFocus(); speakTts(text); true }
-            m.setOnPreparedListener { startBackingMusic(); it.start() }
+            m.setOnPreparedListener { if (customRingtone) startBackingMusic(); it.start() }
             m.prepareAsync()
         } catch (e: Exception) { f.delete(); if (!customRingtone) stopBackingMusic(); releaseAnnouncementAudioFocus(); speakTts(text) }
     }
@@ -263,10 +279,10 @@ class AssistantService : Service() {
     private fun speakTts(text: String) {
         val t = tts ?: return
         requestAnnouncementAudioFocus()
-        startBackingMusic()
+        if (customRingtone) startBackingMusic()
         val base = 100 + Store.sp(this).getInt("pause", 50) * 8
         val parts = text.split(Regex("(?<=[.!?।,;:])\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
-        if (parts.isEmpty()) { if (!customRingtone) stopSelf(); return }
+        if (parts.isEmpty()) { releaseAnnouncementAudioFocus(); if (!customRingtone) { stopBackingMusic(); stopSelf() }; return }
         parts.forEachIndexed { i, p ->
             val last = i == parts.lastIndex
             t.speak(p, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD,
@@ -384,7 +400,16 @@ class AssistantService : Service() {
             }
         }
         gestureListener = listener
-        manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+        // The sensor remains unregistered until Android confirms an actual ringing call.
+    }
+
+    private fun startGestureSensor() {
+        val manager = sensorManager ?: return
+        val sensor = motionSensor ?: return
+        val listener = gestureListener ?: return
+        if (!gestureRegistered && manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)) {
+            gestureRegistered = true
+        }
     }
 
     private fun rejectFromGesture(source: String) {
@@ -410,7 +435,8 @@ class AssistantService : Service() {
     }
 
     private fun stopAnswerGestures() {
-        try { gestureListener?.let { sensorManager?.unregisterListener(it) } } catch (_: Exception) { }
+        try { if (gestureRegistered) gestureListener?.let { sensorManager?.unregisterListener(it) } } catch (_: Exception) { }
+        gestureRegistered = false
         gestureListener = null
         sensorManager = null
         motionSensor = null
@@ -418,7 +444,11 @@ class AssistantService : Service() {
 
     private fun callState(state: Int) {
         if (finished || destroyed) return
-        if (state == TelephonyManager.CALL_STATE_RINGING) { sawRinging = true; return }
+        if (state == TelephonyManager.CALL_STATE_RINGING) {
+            sawRinging = true
+            startGestureSensor()
+            return
+        }
         if (!sawRinging && android.os.SystemClock.elapsedRealtime() - startAt < 2500) return
         finished = true
         stopAnswerGestures()

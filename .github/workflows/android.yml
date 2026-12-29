@@ -71,7 +71,7 @@ jobs:
           PICKUP_KEYSTORE_PASSWORD: ${{ secrets.PICKUP_KEYSTORE_PASSWORD }}
           PICKUP_KEY_ALIAS: ${{ secrets.PICKUP_KEY_ALIAS }}
           PICKUP_KEY_PASSWORD: ${{ secrets.PICKUP_KEY_PASSWORD }}
-        run: gradle --no-daemon --stacktrace assembleRelease
+        run: gradle --no-daemon --stacktrace testDebugUnitTest assembleRelease
 
       - name: Normalize APK artifact name
         run: |

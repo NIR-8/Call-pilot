@@ -18,6 +18,8 @@
 <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
 <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
 <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY"/>
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.CALL_PHONE"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
@@ -58,6 +60,7 @@
             <intent-filter><action android:name="android.telecom.CallScreeningService"/></intent-filter>
         </service>
         <service android:name=".AssistantService" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
+        <service android:name=".VipRingtoneService" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
         <service android:name=".FindDeviceService" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
         <service android:name=".LiveService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Receives remote commands from the owner website"/>

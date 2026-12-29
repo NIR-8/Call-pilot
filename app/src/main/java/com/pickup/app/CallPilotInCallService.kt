@@ -86,6 +86,7 @@ class CallPilotInCallService : InCallService() {
         super.onCallAdded(call)
         CallSession.calls.addIfAbsent(call)
         CallSession.refreshCurrent()
+        if (call.state != Call.STATE_RINGING) stopService(Intent(this, VipRingtoneService::class.java))
         showCallNotification(CallSession.currentCall)
         call.registerCallback(object : Call.Callback() {
             override fun onStateChanged(call: Call, state: Int) {
@@ -93,6 +94,9 @@ class CallPilotInCallService : InCallService() {
                     CallSession.calls.remove(call)
                 }
                 CallSession.refreshCurrent()
+                if (CallSession.calls.none { it.state == Call.STATE_RINGING }) {
+                    stopService(Intent(this@CallPilotInCallService, VipRingtoneService::class.java))
+                }
                 showCallNotification(CallSession.currentCall)
             }
         })
@@ -106,6 +110,9 @@ class CallPilotInCallService : InCallService() {
         super.onCallRemoved(call)
         CallSession.calls.remove(call)
         CallSession.refreshCurrent()
+        if (CallSession.calls.none { it.state == Call.STATE_RINGING }) {
+            stopService(Intent(this, VipRingtoneService::class.java))
+        }
         showCallNotification(CallSession.currentCall)
     }
 

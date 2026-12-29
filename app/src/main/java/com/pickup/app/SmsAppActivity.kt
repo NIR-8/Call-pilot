@@ -10,6 +10,9 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.provider.Telephony
+import android.app.role.RoleManager
+import android.os.Handler
+import android.os.Looper
 import android.provider.ContactsContract
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
@@ -25,6 +28,7 @@ import java.util.Locale
 /** SMS inbox companion. Android's default messaging app remains responsible for MMS delivery. */
 class SmsAppActivity : Activity() {
     companion object { private const val REQUEST_READ_SMS = 702 }
+    private data class MessageRow(val id: Long, val body: String, val date: Long, val type: Int, val status: Int, val read: Int)
     private var threadAddress: String? = null
     private var showTrash = false
     private var selectionMode = false
@@ -33,7 +37,13 @@ class SmsAppActivity : Activity() {
     private var pendingDestination: String? = null
     private var pendingBody: String? = null
     private var pendingDialog: android.app.AlertDialog? = null
+    private var activeDraftKey = "draft_new"
+    private var draftOriginKey = "draft_new"
+    private var draftSendSucceeded = false
     private lateinit var root: LinearLayout
+    private val undoHandler = Handler(Looper.getMainLooper())
+    private var undoRunnable: Runnable? = null
+    private var undoBar: View? = null
     private fun dp(v: Int) = (v * resources.displayMetrics.density + .5f).toInt()
     private val ink = Color.rgb(28, 28, 30)
     private val muted = Color.rgb(142, 142, 147)
@@ -63,6 +73,9 @@ class SmsAppActivity : Activity() {
         render()
     }
     private fun render() {
+        undoRunnable?.let { undoHandler.removeCallbacks(it) }
+        undoRunnable = null
+        undoBar = null
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(12))
@@ -74,7 +87,7 @@ class SmsAppActivity : Activity() {
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         header.addView(TextView(this).apply {
-            text = if (threadAddress == null) "Messages" else threadAddress
+            text = if (threadAddress == null) "Messages • " + unreadCount() + " unread" else threadAddress
             textSize = 26f; setTextColor(ink); setTypeface(null, Typeface.BOLD)
         }, LinearLayout.LayoutParams(0, -2, 1f))
         if (threadAddress != null) {
@@ -91,6 +104,7 @@ class SmsAppActivity : Activity() {
             header.addView(button("Cancel") { selectionMode = false; selectedAddresses.clear(); render() })
         } else {
             header.addView(button(if (showTrash) "Inbox" else "Trash") { showTrash = !showTrash; render() })
+            if (showTrash) header.addView(button("Empty Trash") { confirmEmptyTrash() })
             if (!showTrash) header.addView(button("Select") { selectionMode = true; render() })
         }
         root.addView(header, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
@@ -102,7 +116,7 @@ class SmsAppActivity : Activity() {
                 background = surface(Color.WHITE, 13, Color.rgb(229, 229, 234))
             }
             if (showTrash) root.addView(TextView(this).apply {
-                text = "Recycle bin • 30-day hold. Items are hidden only inside CallPilot; Android's default Messages app retains the original SMS."
+                text = "Recycle bin • 30-day hold. Older messages are purged only when CallPilot has the default SMS role; otherwise they stay safely hidden. Newer messages from the same number stay in Inbox."
                 textSize = 12f; setTextColor(muted); setPadding(dp(4), 0, dp(4), dp(8))
             })
             if (!showTrash && !selectionMode) {
@@ -148,9 +162,9 @@ class SmsAppActivity : Activity() {
                         if (selectionMode) {
                             if (!selectedAddresses.add(item.first)) selectedAddresses.remove(item.first)
                             list.invalidateViews()
-                        } else if (!showTrash) {
+                        } else {
                             if (item.third == "Start a conversation") compose(item.first)
-                            else { threadAddress = item.first; render() }
+                            else { if (!showTrash) markThreadRead(item.first); threadAddress = item.first; render() }
                         }
                     }
                     row.setOnLongClickListener {
@@ -198,14 +212,14 @@ class SmsAppActivity : Activity() {
                 override fun getItemId(position: Int) = position.toLong()
                 override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                     val item = rows[position]
-                    val outgoing = item.third != Telephony.Sms.MESSAGE_TYPE_INBOX
+                    val outgoing = item.type != Telephony.Sms.MESSAGE_TYPE_INBOX
                     val wrap = LinearLayout(this@SmsAppActivity).apply {
                         orientation = LinearLayout.VERTICAL
                         gravity = if (outgoing) Gravity.END else Gravity.START
                         setPadding(dp(3), dp(2), dp(3), dp(2))
                     }
                     val bubble = TextView(this@SmsAppActivity).apply {
-                        text = item.first + "\n" + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(item.second))
+                        text = item.body + "\n" + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(item.date)) + "\n" + messageStatus(item)
                         textSize = 13f
                         setTextColor(if (outgoing) Color.WHITE else ink)
                         setPadding(dp(13), dp(10), dp(13), dp(8))
@@ -213,6 +227,7 @@ class SmsAppActivity : Activity() {
                         background = surface(if (outgoing) teal else Color.WHITE, 16)
                     }
                     wrap.addView(bubble, ViewGroup.LayoutParams(-2, -2))
+                    bubble.setOnLongClickListener { showMessageActions(item); true }
                     return wrap
                 }
             }
@@ -235,44 +250,306 @@ class SmsAppActivity : Activity() {
         root.addView(dock,LinearLayout.LayoutParams(-1,dp(58)).apply{topMargin=dp(6)})
         setContentView(root)
     }
-    private fun trashMap(): LinkedHashMap<String, Long> {
+    /** Snapshot provider dates alongside IDs so recycled row IDs cannot target newer messages. */
+    private fun trashDateMap(): LinkedHashMap<Long, Long> {
+        val result = linkedMapOf<Long, Long>()
+        getSharedPreferences("callpilot_messages", MODE_PRIVATE)
+            .getString("trash_dates", "").orEmpty().lineSequence().forEach { line ->
+                val parts = line.split("|", limit = 2)
+                if (parts.size == 2) {
+                    val id = parts[0].toLongOrNull() ?: 0L
+                    val date = parts[1].toLongOrNull() ?: 0L
+                    if (id > 0L && date > 0L) result[id] = date
+                }
+            }
+        return result
+    }
+
+    private fun saveTrashDateMap(map: Map<Long, Long>) {
+        val raw = map.entries.joinToString("\n") { "${it.key}|${it.value}" }
+        getSharedPreferences("callpilot_messages", MODE_PRIVATE).edit().putString("trash_dates", raw).apply()
+    }
+
+    /** Null means the provider query failed; an empty map means it succeeded and found no rows. */
+    private fun currentSmsDates(ids: Collection<Long>): Map<Long, Long>? {
+        if (ids.isEmpty()) return emptyMap()
+        val found = linkedMapOf<Long, Long>()
+        return try {
+            ids.toList().chunked(400).forEach { batch ->
+                val marks = batch.joinToString(",") { "?" }
+                val cursor = contentResolver.query(Telephony.Sms.CONTENT_URI,
+                    arrayOf(Telephony.Sms._ID, Telephony.Sms.DATE),
+                    "${Telephony.Sms._ID} IN ($marks)", batch.map { it.toString() }.toTypedArray(), null)
+                    ?: return null
+                cursor.use { cur -> while (cur.moveToNext()) found[cur.getLong(0)] = cur.getLong(1) }
+            }
+            found
+        } catch (_: Exception) { null }
+    }
+
+    /** Null means deletion failed; callers must retain Trash metadata in that case. */
+    private fun deleteExactSmsRows(expectedDates: Map<Long, Long>): Int? {
+        var deleted = 0
+        return try {
+            expectedDates.entries.toList().chunked(250).forEach { batch ->
+                if (batch.isEmpty()) return@forEach
+                val selection = batch.joinToString(" OR ") { "(${Telephony.Sms._ID}=? AND ${Telephony.Sms.DATE}=?)" }
+                val args = batch.flatMap { listOf(it.key.toString(), it.value.toString()) }.toTypedArray()
+                deleted += contentResolver.delete(Telephony.Sms.CONTENT_URI, selection, args)
+            }
+            deleted
+        } catch (_: Exception) { null }
+    }
+
+    /** Trash is indexed by provider row ID plus original DATE. Provider failures never rewrite saved Trash. */
+    private fun trashMap(): LinkedHashMap<Long, Long> {
         val now = System.currentTimeMillis()
         val prefs = getSharedPreferences("callpilot_messages", MODE_PRIVATE)
         val raw = prefs.getString("trash", "").orEmpty()
-        val result = linkedMapOf<String, Long>()
+        val result = linkedMapOf<Long, Long>()
+        val dates = trashDateMap()
+        val legacyAddresses = mutableListOf<Pair<Long, String>>()
         raw.lineSequence().forEach { line ->
             val split = line.split("|", limit = 2)
             if (split.size == 2) {
                 val stamp = split[0].toLongOrNull() ?: 0L
-                val address = android.net.Uri.decode(split[1])
-                if (address.isNotBlank() && now - stamp in 0..(30L * 24 * 60 * 60 * 1000)) result[address] = stamp
+                val value = split[1]
+                val id = if (value.startsWith("m:")) value.substringAfter("m:").toLongOrNull() else null
+                if (stamp > 0L && stamp <= now) {
+                    if (id != null && id > 0L) result[id] = stamp
+                    else {
+                        val address = android.net.Uri.decode(value)
+                        if (address.isNotBlank()) legacyAddresses.add(stamp to address)
+                    }
+                }
             }
         }
-        val cleaned = result.entries.joinToString("\n") { "${it.value}|${android.net.Uri.encode(it.key)}" }
+        var migrationComplete = true
+        legacyAddresses.forEach { (stamp, address) ->
+            if (!migrationComplete) return@forEach
+            try {
+                val cursor = contentResolver.query(Telephony.Sms.CONTENT_URI,
+                    arrayOf(Telephony.Sms._ID, Telephony.Sms.DATE),
+                    "${Telephony.Sms.ADDRESS}=?", arrayOf(address), null)
+                    ?: run { migrationComplete = false; return@forEach }
+                cursor.use { cur ->
+                    while (cur.moveToNext()) if (cur.getLong(1) <= stamp) {
+                        val id = cur.getLong(0)
+                        result[id] = stamp
+                        dates[id] = cur.getLong(1)
+                    }
+                }
+            } catch (_: Exception) { migrationComplete = false }
+        }
+        if (!migrationComplete) return result
+
+        val currentDates = currentSmsDates(result.keys) ?: return result
+        result.keys.toList().forEach { id ->
+            val currentDate = currentDates[id]
+            if (currentDate == null) {
+                result.remove(id); dates.remove(id)
+            } else {
+                val expectedDate = dates[id]
+                if (expectedDate != null && expectedDate != currentDate) {
+                    result.remove(id); dates.remove(id)
+                }
+            }
+        }
+        val expiredIds = result.filterValues { now - it >= 30L * 24 * 60 * 60 * 1000 }.keys.toList()
+        if (expiredIds.isNotEmpty()) {
+            val roleHeld = try { getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_SMS) } catch (_: Exception) { false }
+            if (roleHeld) {
+                val expected = expiredIds.mapNotNull { id -> dates[id]?.let { id to it } }.toMap()
+                if (deleteExactSmsRows(expected) != null) {
+                    val after = currentSmsDates(expected.keys)
+                    if (after != null) expected.forEach { (id, date) ->
+                        if (after[id] != date) { result.remove(id); dates.remove(id) }
+                    }
+                }
+            }
+        }
+        saveTrashDateMap(dates)
+        val cleaned = result.entries.joinToString("\n") { "${it.value}|m:${it.key}" }
         if (cleaned != raw) prefs.edit().putString("trash", cleaned).apply()
         return result
     }
-    private fun saveTrash(map: Map<String, Long>) {
-        val raw = map.entries.joinToString("\n") { "${it.value}|${android.net.Uri.encode(it.key)}" }
-        getSharedPreferences("callpilot_messages", MODE_PRIVATE).edit().putString("trash", raw).apply()
+
+    private fun saveTrash(map: Map<Long, Long>) {
+        val prefs = getSharedPreferences("callpilot_messages", MODE_PRIVATE)
+        // Keep legacy address-based entries until their provider migration has succeeded.
+        // A failed migration query must not let Undo/Restore/Move discard hidden messages.
+        val legacyEntries = prefs.getString("trash", "").orEmpty().lineSequence()
+            .filter { line ->
+                val value = line.substringAfter("|", "")
+                line.contains("|") && !value.startsWith("m:") && value.isNotBlank()
+            }.toList()
+        val currentEntries = map.entries.map { "${it.value}|m:${it.key}" }
+        prefs.edit().putString("trash", (currentEntries + legacyEntries).joinToString("\n")).apply()
     }
+
+    private fun messageIdsForAddresses(addresses: Set<String>): Set<Long> {
+        if (addresses.isEmpty()) return emptySet()
+        val ids = linkedSetOf<Long>()
+        try {
+            contentResolver.query(Telephony.Sms.CONTENT_URI,
+                arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS), null, null, null)?.use { cur ->
+                while (cur.moveToNext()) if (cur.getString(1).orEmpty() in addresses) ids.add(cur.getLong(0))
+            }
+        } catch (_: Exception) { }
+        return ids
+    }
+
     private fun moveSelectedToTrash() {
         if (selectedAddresses.isEmpty()) return
+        val ids = messageIdsForAddresses(selectedAddresses)
+        if (ids.isEmpty()) {
+            Toast.makeText(this, "No messages to move.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val verifiedDates = currentSmsDates(ids)
+        if (verifiedDates == null || verifiedDates.keys != ids) {
+            Toast.makeText(this, "Could not verify messages with Android. Nothing was moved.", Toast.LENGTH_LONG).show()
+            return
+        }
         val map = trashMap()
-        selectedAddresses.forEach { map[it] = System.currentTimeMillis() }
+        val dates = trashDateMap()
+        // Undo must remove only rows newly added by this action, never older Trash entries.
+        val newlyTrashedIds = ids - map.keys
+        val stamp = System.currentTimeMillis()
+        newlyTrashedIds.forEach { id -> map[id] = stamp }
+        verifiedDates.forEach { (id, date) -> dates.putIfAbsent(id, date) }
+        saveTrashDateMap(dates)
         saveTrash(map)
-        selectedAddresses.clear(); selectionMode = false; showTrash = true; render()
+        selectedAddresses.clear()
+        selectionMode = false
+        showTrash = false
+        render()
+        if (newlyTrashedIds.isNotEmpty()) showUndoBar(newlyTrashedIds)
     }
+
+    private fun showUndoBar(ids: Set<Long>) {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(7), dp(12), dp(7))
+            setBackgroundColor(Color.rgb(38, 43, 52))
+        }
+        bar.addView(TextView(this).apply {
+            text = "Moved to Trash"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        bar.addView(TextView(this).apply {
+            text = "UNDO"
+            textSize = 13f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.rgb(145, 210, 255))
+            setPadding(dp(14), dp(8), dp(8), dp(8))
+            isClickable = true
+            setOnClickListener {
+                val map = trashMap()
+                val dates = trashDateMap()
+                ids.forEach { map.remove(it); dates.remove(it) }
+                saveTrashDateMap(dates)
+                saveTrash(map)
+                undoRunnable?.let { undoHandler.removeCallbacks(it) }
+                undoBar?.let { root.removeView(it) }
+                undoRunnable = null
+                undoBar = null
+                render()
+            }
+        })
+        undoBar = bar
+        root.addView(bar, (root.childCount - 1).coerceAtLeast(0))
+        val timeout = Runnable {
+            undoBar?.let { if (it.parent === root) root.removeView(it) }
+            undoRunnable = null
+            undoBar = null
+        }
+        undoRunnable = timeout
+        undoHandler.postDelayed(timeout, 4500L)
+    }
+
     private fun restoreSelected() {
         val map = trashMap()
-        selectedAddresses.forEach { map.remove(it) }
+        val dates = trashDateMap()
+        val ids = messageIdsForAddresses(selectedAddresses)
+        ids.forEach { map.remove(it); dates.remove(it) }
+        saveTrashDateMap(dates)
         saveTrash(map)
-        selectedAddresses.clear(); selectionMode = false; render()
+        selectedAddresses.clear()
+        selectionMode = false
+        showTrash = true
+        render()
     }
+
     private fun loadTrashThreads(): List<Triple<String, String, String>> {
-        val trashed = trashMap().keys
-        return loadThreads(includeTrashed = true).filter { it.first in trashed }
+        val trashedIds = trashMap().keys
+        val names = loadThreads(includeTrashed = true).associate { it.first to it.second }
+        val previews = linkedMapOf<String, String>()
+        try {
+            contentResolver.query(Telephony.Sms.CONTENT_URI,
+                arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY),
+                null, null, Telephony.Sms.DATE + " DESC")?.use { cur ->
+                while (cur.moveToNext()) {
+                    val id = cur.getLong(0)
+                    val address = cur.getString(1).orEmpty()
+                    if (id in trashedIds && address.isNotBlank() && !previews.containsKey(address)) {
+                        previews[address] = cur.getString(2).orEmpty()
+                    }
+                }
+            }
+        } catch (_: Exception) { }
+        return previews.map { (address, preview) ->
+            Triple(address, names[address] ?: address, preview)
+        }
     }
+
+    private fun confirmEmptyTrash() {
+        val ids = trashMap().keys.toList()
+        if (ids.isEmpty()) {
+            Toast.makeText(this, "Trash is already empty.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val roles = getSystemService(RoleManager::class.java)
+        if (!roles.isRoleHeld(RoleManager.ROLE_SMS)) {
+            Toast.makeText(this,
+                "Permanent deletion requires the default SMS role. CallPilot does not offer that role until full MMS support is implemented.",
+                Toast.LENGTH_LONG).show()
+            return
+        }
+        AlertDialog.Builder(this).setTitle("Empty Trash permanently?")
+            .setMessage("Only the exact message records currently in Trash will be deleted. Newer messages from the same number will not be touched.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Delete permanently") { _, _ ->
+                try {
+                    val dates = trashDateMap()
+                    val expected = ids.mapNotNull { id -> dates[id]?.let { id to it } }.toMap()
+                    val deleted = deleteExactSmsRows(expected)
+                        ?: throw IllegalStateException("Android refused the delete request")
+                    val after = currentSmsDates(ids)
+                        ?: throw IllegalStateException("Could not verify the result; Trash was left unchanged")
+                    val map = trashMap()
+                    val dateMap = trashDateMap()
+                    expected.forEach { (id, date) ->
+                        if (after[id] != date) { map.remove(id); dateMap.remove(id) }
+                    }
+                    // ID-only legacy entries are retained because their original dates are
+                    // unknowable; deleting them could target a newer message after ID reuse.
+                    ids.filter { it !in expected && !after.containsKey(it) }
+                        .forEach { map.remove(it); dateMap.remove(it) }
+                    saveTrashDateMap(dateMap)
+                    saveTrash(map)
+                    selectedAddresses.clear()
+                    selectionMode = false
+                    render()
+                    Toast.makeText(this, "Permanently deleted $deleted message(s).", Toast.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Trash deletion failed: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }.show()
+    }
+
     private fun numberKeyForSearch(value: String) = value.filter { it.isDigit() }.takeLast(10)
 
     private fun loadThreads(includeTrashed: Boolean = false): List<Triple<String,String,String>> {
@@ -298,29 +575,140 @@ class SmsAppActivity : Activity() {
         } catch (_: SecurityException) { /* Number search still works without Contacts permission. */ }
         knownContacts = contacts.map { it.key to it.value }
         val map = linkedMapOf<String, String>()
+        val trashedIds = if (includeTrashed) emptySet() else trashMap().keys
         try {
-            contentResolver.query(Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY),
+            contentResolver.query(Telephony.Sms.CONTENT_URI,
+                arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY),
                 null, null, Telephony.Sms.DATE + " DESC")?.use { c ->
-                val ai=c.getColumnIndexOrThrow(Telephony.Sms.ADDRESS); val bi=c.getColumnIndexOrThrow(Telephony.Sms.BODY)
-                while(c.moveToNext()) {
-                    val address=c.getString(ai).orEmpty()
-                    if(address.isNotBlank() && !map.containsKey(address)) map[address]=c.getString(bi).orEmpty()
+                val ii = c.getColumnIndexOrThrow(Telephony.Sms._ID)
+                val ai = c.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)
+                val bi = c.getColumnIndexOrThrow(Telephony.Sms.BODY)
+                while (c.moveToNext()) {
+                    val address = c.getString(ai).orEmpty()
+                    if (c.getLong(ii) !in trashedIds && address.isNotBlank() && !map.containsKey(address)) {
+                        map[address] = c.getString(bi).orEmpty()
+                    }
                 }
             }
-        } catch (_: SecurityException) { Toast.makeText(this, "SMS access is not available.", Toast.LENGTH_LONG).show() }
-        val trashed = if (includeTrashed) emptySet() else trashMap().keys
-        return map.filterKeys { it !in trashed }.map { (address, preview) -> Triple(address, names[numberKey(address)] ?: address, preview) }
+        } catch (_: SecurityException) {
+            Toast.makeText(this, "SMS access is not available.", Toast.LENGTH_LONG).show()
+        }
+        return map.map { (address, preview) ->
+            Triple(address, names[numberKey(address)] ?: address, preview)
+        }
     }
-    private fun loadMessages(address: String): List<Triple<String,Long,Int>> {
-        val out= mutableListOf<Triple<String,Long,Int>>()
+    private fun loadMessages(address: String): List<MessageRow> {
+        val out = mutableListOf<MessageRow>()
+        val trashedIds = trashMap().keys
         try {
-            contentResolver.query(Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms.BODY,Telephony.Sms.DATE,Telephony.Sms.TYPE),
+            contentResolver.query(Telephony.Sms.CONTENT_URI,
+                arrayOf(Telephony.Sms._ID, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.TYPE,
+                    Telephony.Sms.STATUS, Telephony.Sms.READ),
                 "${Telephony.Sms.ADDRESS}=?", arrayOf(address), Telephony.Sms.DATE + " ASC")?.use { c ->
-                while(c.moveToNext()) out.add(Triple(c.getString(0).orEmpty(),c.getLong(1),c.getInt(2)))
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    val inTrash = id in trashedIds
+                    if (inTrash == showTrash) {
+                        out.add(MessageRow(id, c.getString(1).orEmpty(), c.getLong(2), c.getInt(3), c.getInt(4), c.getInt(5)))
+                    }
+                }
             }
-        } catch (_: SecurityException) { Toast.makeText(this, "SMS access is not available.", Toast.LENGTH_LONG).show() }
+        } catch (_: SecurityException) {
+            Toast.makeText(this, "SMS access is not available.", Toast.LENGTH_LONG).show()
+        }
         return out
     }
+
+    private fun unreadCount(): Int {
+        val trashed = trashMap().keys
+        var count = 0
+        try {
+            contentResolver.query(Telephony.Sms.CONTENT_URI,
+                arrayOf(Telephony.Sms._ID), "${Telephony.Sms.READ}=0", null, null)?.use { cur ->
+                while (cur.moveToNext()) if (cur.getLong(0) !in trashed) count++
+            }
+        } catch (_: Exception) { }
+        return count
+    }
+
+    private fun markThreadRead(address: String) {
+        val trashed = trashMap().keys
+        val ids = mutableListOf<Long>()
+        try {
+            contentResolver.query(Telephony.Sms.CONTENT_URI,
+                arrayOf(Telephony.Sms._ID), "${Telephony.Sms.ADDRESS}=? AND ${Telephony.Sms.READ}=0",
+                arrayOf(address), null)?.use { cur ->
+                while (cur.moveToNext()) {
+                    val id = cur.getLong(0)
+                    if (id !in trashed) ids.add(id)
+                }
+            }
+            ids.chunked(400).forEach { batch ->
+                val marks = batch.joinToString(",") { "?" }
+                val values = ContentValues().apply { put(Telephony.Sms.READ, 1) }
+                contentResolver.update(Telephony.Sms.CONTENT_URI, values,
+                    "${Telephony.Sms._ID} IN ($marks)", batch.map { it.toString() }.toTypedArray())
+            }
+        } catch (_: Exception) {
+            Toast.makeText(this, "Android did not allow this app to mark the thread as read. The default SMS role may be required.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun messageStatus(message: MessageRow): String = when (message.type) {
+        Telephony.Sms.MESSAGE_TYPE_FAILED -> "Failed · hold for retry"
+        Telephony.Sms.MESSAGE_TYPE_OUTBOX -> "Sending…"
+        Telephony.Sms.MESSAGE_TYPE_SENT -> when (
+            getSharedPreferences("callpilot_messages", MODE_PRIVATE)
+                .getString("delivery_status_${message.id}", null)
+        ) {
+            "delivered" -> "Delivered"
+            "failed" -> "Delivery failed"
+            "pending" -> "Sent · awaiting delivery"
+            else -> if (message.status == Telephony.Sms.STATUS_FAILED) "Send failed" else "Sent"
+        }
+        else -> if (message.read == 0) "Unread · Received" else "Received"
+    }
+
+    private fun showMessageActions(message: MessageRow) {
+        val address = threadAddress ?: return
+        val actions = mutableListOf("Copy message")
+        if (message.type == Telephony.Sms.MESSAGE_TYPE_FAILED || message.status == Telephony.Sms.STATUS_FAILED) actions.add("Retry")
+        actions.add("Delete permanently")
+        AlertDialog.Builder(this).setItems(actions.toTypedArray()) { _, which ->
+            when (actions[which]) {
+                "Copy message" -> {
+                    getSystemService(android.content.ClipboardManager::class.java)
+                        .setPrimaryClip(android.content.ClipData.newPlainText("message", message.body))
+                    Toast.makeText(this, "Message copied.", Toast.LENGTH_SHORT).show()
+                }
+                "Retry" -> compose(address, message.body)
+                "Delete permanently" -> deleteSingleMessage(message.id)
+            }
+        }.show()
+    }
+
+    private fun deleteSingleMessage(id: Long) {
+        if (!getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_SMS)) {
+            Toast.makeText(this, "Permanent deletion requires the default SMS role, which is withheld until full MMS support is implemented.", Toast.LENGTH_LONG).show()
+            return
+        }
+        AlertDialog.Builder(this).setTitle("Delete this message?")
+            .setMessage("This deletes only this exact message record.")
+            .setNegativeButton("Cancel", null).setPositiveButton("Delete") { _, _ ->
+                try {
+                    val deleted = contentResolver.delete(Telephony.Sms.CONTENT_URI,
+                        "${Telephony.Sms._ID}=?", arrayOf(id.toString()))
+                    val map = trashMap()
+                    map.remove(id)
+                    saveTrash(map)
+                    if (deleted > 0) Toast.makeText(this, "Message deleted.", Toast.LENGTH_SHORT).show()
+                    render()
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Message could not be deleted: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }.show()
+    }
+
     private fun chooseSubscriptionAndSend(dest: String, text: String, dialog: android.app.AlertDialog) {
         val subscriptions = try { getSystemService(SubscriptionManager::class.java).activeSubscriptionInfoList.orEmpty() }
         catch (_: Exception) { emptyList() }
@@ -372,36 +760,131 @@ class SmsAppActivity : Activity() {
     }
 
     private fun sendMessage(dest: String, text: String, subscriptionId: Int, dialog: android.app.AlertDialog) {
+        var messageId = -1L
         try {
             val manager = if (android.os.Build.VERSION.SDK_INT >= 31 && subscriptionId >= 0)
                 getSystemService(SmsManager::class.java).createForSubscriptionId(subscriptionId)
             else if (subscriptionId >= 0) SmsManager.getSmsManagerForSubscriptionId(subscriptionId)
             else SmsManager.getDefault()
             val parts = manager.divideMessage(text)
-            if (parts.size > 1) manager.sendMultipartTextMessage(dest, null, parts, null, null)
-            else manager.sendTextMessage(dest, null, text, null, null)
-            val values = ContentValues().apply { put(Telephony.Sms.ADDRESS,dest); put(Telephony.Sms.BODY,text); put(Telephony.Sms.DATE,System.currentTimeMillis()); put(Telephony.Sms.TYPE,Telephony.Sms.MESSAGE_TYPE_SENT); put(Telephony.Sms.READ,1) }
-            // Non-default SMS apps can send via SmsManager but may not write the system Sent provider.
-            try { contentResolver.insert(Telephony.Sms.Sent.CONTENT_URI, values) } catch (_: Exception) { }
-            CloudLog.recordOutgoingSms(this, dest, text, System.currentTimeMillis())
-            dialog.dismiss(); threadAddress = dest; render()
-        } catch (e: Exception) { Toast.makeText(this, "Message could not be sent: ${e.message}", Toast.LENGTH_LONG).show() }
+            val now = System.currentTimeMillis()
+            val values = ContentValues().apply {
+                put(Telephony.Sms.ADDRESS, dest)
+                put(Telephony.Sms.BODY, text)
+                put(Telephony.Sms.DATE, now)
+                put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_OUTBOX)
+                put(Telephony.Sms.STATUS, Telephony.Sms.STATUS_PENDING)
+                put(Telephony.Sms.READ, 1)
+            }
+            val rowUri = try { contentResolver.insert(Telephony.Sms.Outbox.CONTENT_URI, values) } catch (_: Exception) { null }
+            messageId = rowUri?.lastPathSegment?.toLongOrNull() ?: -1L
+            val sentIntents = ArrayList<android.app.PendingIntent>()
+            val deliveryIntents = ArrayList<android.app.PendingIntent>()
+            val messageKey = "$now-$messageId"
+            for (part in parts.indices) {
+                val callbackKey = "$messageKey-$part"
+                val sent = Intent(this, ActionReceiver::class.java).setAction("SMS_SENT")
+                    .setData(android.net.Uri.parse("callpilot://sms-callback/$callbackKey/sent"))
+                    .putExtra("number", dest).putExtra("message_id", messageId)
+                    .putExtra("message_key", messageKey).putExtra("part_index", part).putExtra("part_count", parts.size)
+                    .putExtra("message_body", text).putExtra("sent_at", now)
+                val delivered = Intent(this, ActionReceiver::class.java).setAction("SMS_DELIVERED")
+                    .setData(android.net.Uri.parse("callpilot://sms-callback/$callbackKey/delivered"))
+                    .putExtra("number", dest).putExtra("message_id", messageId)
+                    .putExtra("message_key", messageKey).putExtra("part_index", part).putExtra("part_count", parts.size)
+                sentIntents.add(android.app.PendingIntent.getBroadcast(this, 0, sent,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE))
+                deliveryIntents.add(android.app.PendingIntent.getBroadcast(this, 0, delivered,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_MUTABLE))
+            }
+            if (parts.size > 1) manager.sendMultipartTextMessage(dest, null, parts, sentIntents, deliveryIntents)
+            else manager.sendTextMessage(dest, null, text, sentIntents.firstOrNull(), deliveryIntents.firstOrNull())
+
+            // If Android does not allow a non-default SMS app to create an Outbox row,
+            // retain the legacy best-effort Sent entry. Delivery callbacks still report in logs.
+            if (messageId <= 0L) {
+                val sentValues = ContentValues(values).apply {
+                    put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_SENT)
+                    put(Telephony.Sms.STATUS, Telephony.Sms.STATUS_NONE)
+                }
+                try { contentResolver.insert(Telephony.Sms.Sent.CONTENT_URI, sentValues) } catch (_: Exception) { }
+            }
+            draftSendSucceeded = true
+            getSharedPreferences("callpilot_messages", MODE_PRIVATE).edit()
+                .remove(draftOriginKey).remove(activeDraftKey).apply()
+            dialog.dismiss()
+            threadAddress = dest
+            render()
+        } catch (e: Exception) {
+            if (messageId > 0L) {
+                try {
+                    val failed = ContentValues().apply {
+                        put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_FAILED)
+                        put(Telephony.Sms.STATUS, Telephony.Sms.STATUS_FAILED)
+                    }
+                    contentResolver.update(Telephony.Sms.CONTENT_URI, failed,
+                        "${Telephony.Sms._ID}=?", arrayOf(messageId.toString()))
+                } catch (_: Exception) { }
+            }
+            Toast.makeText(this, "Message could not be sent: ${e.message}", Toast.LENGTH_LONG).show()
+        }
     }
-    private fun compose(address: String? = null) {
-        val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),0) }
-        val to=EditText(this).apply { hint="Phone number"; setSingleLine(true); setText(address.orEmpty()) }
-        val body=EditText(this).apply { hint="Write a message"; minLines=3; gravity=Gravity.TOP }
-        box.addView(to); box.addView(body)
+
+    private fun compose(address: String? = null, initialBody: String? = null) {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), 0) }
+        val to = EditText(this).apply { hint = "Phone number"; setSingleLine(true); setText(address.orEmpty()) }
+        val body = EditText(this).apply { hint = "Write a message"; minLines = 3; gravity = Gravity.TOP }
+        activeDraftKey = "draft_" + numberKeyForSearch(address.orEmpty()).ifBlank { "new" }
+        draftOriginKey = activeDraftKey
+        draftSendSucceeded = false
+        val prefs = getSharedPreferences("callpilot_messages", MODE_PRIVATE)
+        body.setText(initialBody ?: prefs.getString(activeDraftKey, "").orEmpty())
+        if (initialBody != null) prefs.edit().putString(activeDraftKey, initialBody).apply()
+        // Do not save partial recipient keys or load prefix drafts while the user types.
+        // Save once on dismiss under the final recipient.
+        to.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                activeDraftKey = "draft_" + numberKeyForSearch(s?.toString().orEmpty()).ifBlank { "new" }
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        box.addView(to)
+        box.addView(body)
         AlertDialog.Builder(this).setTitle("New message").setView(box)
-            .setNegativeButton("Cancel",null).setPositiveButton("Send",null).show().also { dialog ->
+            .setNegativeButton("Cancel", null).setPositiveButton("Send", null).show().also { dialog ->
+                dialog.setOnDismissListener {
+                    val editor = prefs.edit()
+                    if (draftSendSucceeded) {
+                        editor.remove(draftOriginKey).remove(activeDraftKey)
+                    } else {
+                        editor.putString(activeDraftKey, body.text.toString())
+                        if (draftOriginKey != activeDraftKey) editor.remove(draftOriginKey)
+                    }
+                    editor.apply()
+                }
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                    val dest=to.text.toString().trim(); val text=body.text.toString()
-                    if(dest.isBlank() || text.isBlank()) { Toast.makeText(this,"Enter a number and message.",Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+                    val dest = to.text.toString().trim()
+                    val message = body.text.toString()
+                    if (dest.isBlank() || message.isBlank()) {
+                        Toast.makeText(this, "Enter a number and message.", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
                     if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
-                        pendingDestination = dest; pendingBody = text; pendingDialog = dialog
+                        pendingDestination = dest
+                        pendingBody = message
+                        pendingDialog = dialog
                         requestPermissions(arrayOf(Manifest.permission.READ_PHONE_STATE), 93)
-                    } else chooseSubscriptionAndSend(dest, text, dialog)
+                    } else chooseSubscriptionAndSend(dest, message, dialog)
                 }
             }
     }
+
+    override fun onDestroy() {
+        undoRunnable?.let { undoHandler.removeCallbacks(it) }
+        undoRunnable = null
+        undoBar = null
+        super.onDestroy()
+    }
+
 }
