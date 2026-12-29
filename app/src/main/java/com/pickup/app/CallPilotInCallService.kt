@@ -93,6 +93,9 @@ class CallPilotInCallService : InCallService() {
                     CallSession.calls.remove(call)
                 }
                 CallSession.refreshCurrent()
+                if (CallSession.calls.none { it.state == Call.STATE_RINGING }) {
+                    stopService(Intent(this@CallPilotInCallService, VipRingtoneService::class.java))
+                }
                 showCallNotification(CallSession.currentCall)
             }
         })
@@ -106,6 +109,9 @@ class CallPilotInCallService : InCallService() {
         super.onCallRemoved(call)
         CallSession.calls.remove(call)
         CallSession.refreshCurrent()
+        if (CallSession.calls.none { it.state == Call.STATE_RINGING }) {
+            stopService(Intent(this, VipRingtoneService::class.java))
+        }
         showCallNotification(CallSession.currentCall)
     }
 
