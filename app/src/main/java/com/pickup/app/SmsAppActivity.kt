@@ -28,6 +28,7 @@ import java.util.Locale
 /** SMS inbox companion. Android's default messaging app remains responsible for MMS delivery. */
 class SmsAppActivity : Activity() {
     companion object { private const val REQUEST_READ_SMS = 702 }
+    private data class MessageRow(val id: Long, val body: String, val date: Long, val type: Int, val status: Int, val read: Int)
     private var threadAddress: String? = null
     private var showTrash = false
     private var selectionMode = false
@@ -83,7 +84,7 @@ class SmsAppActivity : Activity() {
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         header.addView(TextView(this).apply {
-            text = if (threadAddress == null) "Messages" else threadAddress
+            text = if (threadAddress == null) "Messages • " + unreadCount() + " unread" else threadAddress
             textSize = 26f; setTextColor(ink); setTypeface(null, Typeface.BOLD)
         }, LinearLayout.LayoutParams(0, -2, 1f))
         if (threadAddress != null) {
@@ -160,7 +161,7 @@ class SmsAppActivity : Activity() {
                             list.invalidateViews()
                         } else {
                             if (item.third == "Start a conversation") compose(item.first)
-                            else { threadAddress = item.first; render() }
+                            else { if (!showTrash) markThreadRead(item.first); threadAddress = item.first; render() }
                         }
                     }
                     row.setOnLongClickListener {
@@ -208,14 +209,14 @@ class SmsAppActivity : Activity() {
                 override fun getItemId(position: Int) = position.toLong()
                 override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                     val item = rows[position]
-                    val outgoing = item.third != Telephony.Sms.MESSAGE_TYPE_INBOX
+                    val outgoing = item.type != Telephony.Sms.MESSAGE_TYPE_INBOX
                     val wrap = LinearLayout(this@SmsAppActivity).apply {
                         orientation = LinearLayout.VERTICAL
                         gravity = if (outgoing) Gravity.END else Gravity.START
                         setPadding(dp(3), dp(2), dp(3), dp(2))
                     }
                     val bubble = TextView(this@SmsAppActivity).apply {
-                        text = item.first + "\n" + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(item.second))
+                        text = item.body + "\n" + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(item.date)) + "\n" + messageStatus(item)
                         textSize = 13f
                         setTextColor(if (outgoing) Color.WHITE else ink)
                         setPadding(dp(13), dp(10), dp(13), dp(8))
@@ -223,6 +224,7 @@ class SmsAppActivity : Activity() {
                         background = surface(if (outgoing) teal else Color.WHITE, 16)
                     }
                     wrap.addView(bubble, ViewGroup.LayoutParams(-2, -2))
+                    bubble.setOnLongClickListener { showMessageActions(item); true }
                     return wrap
                 }
             }
@@ -476,17 +478,19 @@ class SmsAppActivity : Activity() {
             Triple(address, names[numberKey(address)] ?: address, preview)
         }
     }
-    private fun loadMessages(address: String): List<Triple<String,Long,Int>> {
-        val out = mutableListOf<Triple<String,Long,Int>>()
+    private fun loadMessages(address: String): List<MessageRow> {
+        val out = mutableListOf<MessageRow>()
         val trashedIds = trashMap().keys
         try {
             contentResolver.query(Telephony.Sms.CONTENT_URI,
-                arrayOf(Telephony.Sms._ID, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.TYPE),
+                arrayOf(Telephony.Sms._ID, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.TYPE,
+                    Telephony.Sms.STATUS, Telephony.Sms.READ),
                 "${Telephony.Sms.ADDRESS}=?", arrayOf(address), Telephony.Sms.DATE + " ASC")?.use { c ->
                 while (c.moveToNext()) {
-                    val inTrash = c.getLong(0) in trashedIds
+                    val id = c.getLong(0)
+                    val inTrash = id in trashedIds
                     if (inTrash == showTrash) {
-                        out.add(Triple(c.getString(1).orEmpty(), c.getLong(2), c.getInt(3)))
+                        out.add(MessageRow(id, c.getString(1).orEmpty(), c.getLong(2), c.getInt(3), c.getInt(4), c.getInt(5)))
                     }
                 }
             }
