@@ -12,6 +12,22 @@ object Store {
     fun text(c: Context, name: String, def: String): String =
         sp(c).getString(name, null)?.takeIf { it.isNotBlank() } ?: def
 
+    fun blockedNumbers(c: Context): Set<String> =
+        (sp(c).getString("blocked_numbers", "") ?: "").split("\n").map { key(it) }.filter { it.isNotBlank() }.toSet()
+
+    fun isBlocked(c: Context, number: String): Boolean = key(number).let { it.isNotBlank() && it in blockedNumbers(c) }
+
+    fun blockNumber(c: Context, number: String) {
+        val k = key(number)
+        if (k.isBlank()) return
+        sp(c).edit().putString("blocked_numbers", (blockedNumbers(c) + k).joinToString("\n")).apply()
+    }
+
+    fun unblockNumber(c: Context, number: String) {
+        val k = key(number)
+        sp(c).edit().putString("blocked_numbers", (blockedNumbers(c) - k).joinToString("\n")).apply()
+    }
+
     fun vips(c: Context): List<Pair<String, String>> =
         (sp(c).getString("vips", "") ?: "").split("\n").filter { it.contains("|") }
             .map { it.substringBefore("|") to it.substringAfter("|") }
