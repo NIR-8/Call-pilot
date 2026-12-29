@@ -542,13 +542,7 @@ class MainActivity : Activity() {
         setupCard = setup.parent as View
         statusBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         setup.addView(statusBox, lp(t = 6))
-        setup.addView(btn("Set CallPilot as default Phone app") {
-            val roles = getSystemService(RoleManager::class.java)
-            if (android.os.Build.VERSION.SDK_INT >= 29 && roles.isRoleAvailable(RoleManager.ROLE_DIALER)) {
-                startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_DIALER), 83)
-            } else Toast.makeText(this, "Android does not offer the default Phone role on this device.", Toast.LENGTH_LONG).show()
-        }, lp(t = 8))
-        setup.addView(tv("Keep your current Messages app as the default for now. CallPilot's MMS handling is not implemented yet, so taking the SMS role could lose picture messages.", 13f, cBad), lp(t = 8))
+        setup.addView(tv("CallPilot works alongside your existing Phone and Messages apps. Keep those apps as your Android defaults; CallPilot handles its own call screening, announcements, VIP rules and supported automations.", 13f, cMuted), lp(t = 8))
         setup.addView(btn("Review Android default apps") {
             startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
         }, lp(t = 8))
@@ -1190,8 +1184,6 @@ class MainActivity : Activity() {
             Triple(perm(Manifest.permission.CAMERA), "Torch control (Camera permission)", true),
             Triple(perm(Manifest.permission.ACCESS_FINE_LOCATION) || perm(Manifest.permission.ACCESS_COARSE_LOCATION), "Find my device (Location permission)", true),
             Triple(getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_CALL_SCREENING), "Call screening app", true),
-            Triple(!getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_SMS), "System Messages remains default (recommended until MMS support)", false),
-            Triple(android.os.Build.VERSION.SDK_INT >= 29 && getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_DIALER), "Default Phone app (CallPilot dialer)", true),
             Triple(getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName), "Battery unrestricted", true),
             Triple(Settings.canDrawOverlays(this), "Display over other apps", true))
         statusBox.removeAllViews()
