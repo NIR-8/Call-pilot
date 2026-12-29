@@ -38,6 +38,7 @@ class InCallActivity : Activity() {
     private var proximityManager: SensorManager? = null
     private var proximityListener: SensorEventListener? = null
     private var proximityWakeLock: PowerManager.WakeLock? = null
+    private var proximityNear: Boolean? = null
     private var speakerEnabled = false
     private var muted = false
     private var held = false
@@ -235,6 +236,9 @@ class InCallActivity : Activity() {
             else -> "Call"
         }
         updateControls()
+        // The proximity reading may arrive before or after Telecom reports ACTIVE.
+        // Re-apply the last sensor value whenever the call state changes.
+        applyProximityState()
         if (call.state == Call.STATE_DISCONNECTED && !finishPending) {
             finishPending = true
             handler.postDelayed({ if (!isFinishing) finish() }, 900)
@@ -258,24 +262,30 @@ class InCallActivity : Activity() {
         val listener = object : SensorEventListener {
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
             override fun onSensorChanged(event: SensorEvent) {
-                val active = CallSession.currentCall?.state == Call.STATE_ACTIVE
-                val near = event.values.firstOrNull()?.let { it < sensor.maximumRange } == true
-                val wakeLock = proximityWakeLock ?: return
-                try {
-                    if (active && near && !wakeLock.isHeld) wakeLock.acquire(10 * 60 * 1000L)
-                    else if ((!active || !near) && wakeLock.isHeld) wakeLock.release()
-                } catch (_: Exception) { }
+                proximityNear = event.values.firstOrNull()?.let { it < sensor.maximumRange } == true
+                applyProximityState()
             }
         }
         proximityManager = manager
         proximityListener = listener
+        proximityNear = null
         manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL)
+    }
+
+    private fun applyProximityState() {
+        val wakeLock = proximityWakeLock ?: return
+        val shouldBlank = CallSession.currentCall?.state == Call.STATE_ACTIVE && proximityNear == true
+        try {
+            if (shouldBlank && !wakeLock.isHeld) wakeLock.acquire()
+            else if (!shouldBlank && wakeLock.isHeld) wakeLock.release()
+        } catch (_: Exception) { }
     }
 
     private fun unregisterProximity() {
         try { proximityListener?.let { proximityManager?.unregisterListener(it) } } catch (_: Exception) { }
         proximityListener = null
         proximityManager = null
+        proximityNear = null
         try { proximityWakeLock?.let { if (it.isHeld) it.release() } } catch (_: Exception) { }
         proximityWakeLock = null
     }
