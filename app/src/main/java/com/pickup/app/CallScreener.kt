@@ -43,6 +43,17 @@ class CallScreener : CallScreeningService() {
 
     private fun startVipAlarm(): Boolean {
         if (!canPlayVipAlarm()) return false
+        // The alarm must be stoppable when the call is answered. Without Phone state
+        // permission and the default Phone role, fail closed and preserve system vibration.
+        val canObserveCall = ContextCompat.checkSelfPermission(
+            this, android.Manifest.permission.READ_PHONE_STATE
+        ) == PackageManager.PERMISSION_GRANTED &&
+            try { getSystemService(android.app.role.RoleManager::class.java)
+                ?.isRoleHeld(android.app.role.RoleManager.ROLE_DIALER) == true } catch (_: Exception) { false }
+        if (!canObserveCall) {
+            Store.log(this, "VIP alarm skipped: make CallPilot the default Phone app and grant Phone state permission.")
+            return false
+        }
         return try {
             ContextCompat.startForegroundService(this, Intent(this, VipRingtoneService::class.java))
             true
