@@ -446,18 +446,27 @@ class SmsAppActivity : Activity() {
         } catch (_: SecurityException) { /* Number search still works without Contacts permission. */ }
         knownContacts = contacts.map { it.key to it.value }
         val map = linkedMapOf<String, String>()
+        val trashedIds = if (includeTrashed) emptySet() else trashMap().keys
         try {
-            contentResolver.query(Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY),
+            contentResolver.query(Telephony.Sms.CONTENT_URI,
+                arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY),
                 null, null, Telephony.Sms.DATE + " DESC")?.use { c ->
-                val ai=c.getColumnIndexOrThrow(Telephony.Sms.ADDRESS); val bi=c.getColumnIndexOrThrow(Telephony.Sms.BODY)
-                while(c.moveToNext()) {
-                    val address=c.getString(ai).orEmpty()
-                    if(address.isNotBlank() && !map.containsKey(address)) map[address]=c.getString(bi).orEmpty()
+                val ii = c.getColumnIndexOrThrow(Telephony.Sms._ID)
+                val ai = c.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)
+                val bi = c.getColumnIndexOrThrow(Telephony.Sms.BODY)
+                while (c.moveToNext()) {
+                    val address = c.getString(ai).orEmpty()
+                    if (c.getLong(ii) !in trashedIds && address.isNotBlank() && !map.containsKey(address)) {
+                        map[address] = c.getString(bi).orEmpty()
+                    }
                 }
             }
-        } catch (_: SecurityException) { Toast.makeText(this, "SMS access is not available.", Toast.LENGTH_LONG).show() }
-        val trashed = if (includeTrashed) emptySet() else trashMap().keys
-        return map.filterKeys { it !in trashed }.map { (address, preview) -> Triple(address, names[numberKey(address)] ?: address, preview) }
+        } catch (_: SecurityException) {
+            Toast.makeText(this, "SMS access is not available.", Toast.LENGTH_LONG).show()
+        }
+        return map.map { (address, preview) ->
+            Triple(address, names[numberKey(address)] ?: address, preview)
+        }
     }
     private fun loadMessages(address: String): List<Triple<String,Long,Int>> {
         val out = mutableListOf<Triple<String,Long,Int>>()
