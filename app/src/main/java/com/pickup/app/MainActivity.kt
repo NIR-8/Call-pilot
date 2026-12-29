@@ -37,7 +37,6 @@ class MainActivity : Activity() {
     private lateinit var setupCard: View
     private var busyRefresh: () -> Unit = {}
     private var annRefresh: () -> Unit = {}
-    private var handledRefresh: () -> Unit = {}
     private var dashRefresh: () -> Unit = {}
     private val prefL = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> try { dashRefresh() } catch (e: Throwable) { } }
     private val fields = mutableListOf<Pair<String, EditText>>()
@@ -125,7 +124,7 @@ class MainActivity : Activity() {
     private fun resumeDashboardWork() {
         try {
             if (shownOffline != Net.offline(this)) { recreate(); return }
-            refreshStatus(); annRefresh(); handledRefresh(); dashRefresh()
+            refreshStatus(); annRefresh(); dashRefresh()
             startDash(); Heartbeat.schedule(this); LiveService.sync(this)
             PickupWidget.refresh(this)
         } catch (e: Throwable) { }
@@ -619,37 +618,6 @@ class MainActivity : Activity() {
         missed.addView(field("I'm already on another call. I'll call you back as soon as I'm free.", "busyline_msg"), lp(t = 2))
         missed.addView(tv("Requires the Call history permission in Setup. If Android or the phone manufacturer blocks call-log access, CallPilot will record that it could not verify the missed call and will not send a duplicate or uncertain SMS.", 12f, cMuted), lp(t = 8))
 
-        // ---------- handled calls ----------
-        val hc = card("Handled calls", "Automatically cleared after 6 days; use Clear to remove them sooner")
-        val handledBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        hc.addView(btn("Clear handled history") {
-            Store.clearHandled(this)
-            handledRefresh()
-            dashRefresh()
-            Toast.makeText(this, "Handled-call history cleared.", Toast.LENGTH_SHORT).show()
-        }, lp(t = 8))
-        hc.addView(handledBox, lp(t = 8))
-        handledRefresh = {
-            handledBox.removeAllViews()
-            val items = Store.handled(this).take(25)
-            if (items.isEmpty()) handledBox.addView(tv("Nothing yet.", 13f, cMuted))
-            val fmt = java.text.SimpleDateFormat("MMM d, h:mm a", Locale.getDefault())
-            for ((time, num, what) in items) {
-                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(6), 0, dp(6)) }
-                val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                info.addView(tv(Notifier.name(this, num), 15f, cText, true))
-                info.addView(tv(num + "  -  " + fmt.format(java.util.Date(time)) + "\n" + what, 12f, cMuted))
-                row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                row.addView(Button(this).apply {
-                    text = "Call"; isAllCaps = false; textSize = 13f; stateListAnimator = null
-                    setTextColor(Color.WHITE); background = shape(cPrimary, 20)
-                    minHeight = dp(40); minimumHeight = dp(40); minWidth = dp(72); minimumWidth = dp(72)
-                    setOnClickListener { callNumber(num) }
-                })
-                handledBox.addView(row)
-                handledBox.addView(View(this).apply { setBackgroundColor(cLine) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
-            }
-        }
         // ---------- announce notifications ----------
         val ann = card("Announce notifications", "Says only \"Notification from WhatsApp\" - never the message")
         ann.addView(sw("Announce notifications", "announce", false, "Skipped during calls, silent mode, Do Not Disturb and the Sleeping schedule") { on ->
