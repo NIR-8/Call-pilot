@@ -25,7 +25,7 @@ class VipRingtoneService : Service() {
         const val ACTION_STOP = "com.pickup.app.VIP_RING_STOP"
         private const val CHANNEL = "callpilot_vip_alarm"
         private const val NOTIFICATION_ID = 7341
-        private const val WATCHER_FAILSAFE_MS = 5 * 60_000L
+        private const val MAX_RING_DURATION_MS = 3 * 60_000L
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -75,7 +75,9 @@ class VipRingtoneService : Service() {
             if (ringtone?.isPlaying != true) throw IllegalStateException("Android refused alarm playback")
 
             startAlarmVibration()
-            if (!watchCallState()) handler.postDelayed(timeout, WATCHER_FAILSAFE_MS)
+            // Hard cap applies even when registration succeeds: a missed RINGING callback must not ring forever.
+            watchCallState()
+            handler.postDelayed(timeout, MAX_RING_DURATION_MS)
             return START_NOT_STICKY
         } catch (e: Exception) {
             android.util.Log.w("CallPilotVipRing", "VIP alarm ringtone failed", e)
