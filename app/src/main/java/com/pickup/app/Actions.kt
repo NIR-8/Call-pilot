@@ -27,6 +27,16 @@ object Actions {
         else "$m minute${if (m == 1) "" else "s"}"
 
     @Suppress("DEPRECATION")
+    private fun endCall(c: Context, tm: TelecomManager, number: String): Boolean {
+        val call = CallSession.findCall(number)
+        if (call != null) {
+            if (call.state == android.telecom.Call.STATE_RINGING) call.reject(false, null) else call.disconnect()
+            return true
+        }
+        return tm.endCall()
+    }
+
+    @Suppress("DEPRECATION")
     fun run(c: Context, action: String, number: String, text: String? = null, minutes: Int? = null) {
         val tm = c.getSystemService(TelecomManager::class.java)
         val who = Notifier.name(c, number)
