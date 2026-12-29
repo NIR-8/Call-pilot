@@ -37,6 +37,7 @@ class SmsAppActivity : Activity() {
     private var pendingDestination: String? = null
     private var pendingBody: String? = null
     private var pendingDialog: android.app.AlertDialog? = null
+    private var activeDraftKey = "draft_new"
     private lateinit var root: LinearLayout
     private val undoHandler = Handler(Looper.getMainLooper())
     private var undoRunnable: Runnable? = null
@@ -538,7 +539,7 @@ class SmsAppActivity : Activity() {
     private fun messageStatus(message: MessageRow): String = when (message.type) {
         Telephony.Sms.MESSAGE_TYPE_FAILED -> "Failed · hold for retry"
         Telephony.Sms.MESSAGE_TYPE_OUTBOX -> "Sending…"
-        Telephony.Sms.MESSAGE_TYPE_SENT -> if (message.status == Telephony.Sms.STATUS_COMPLETE) "Delivered" else "Sent"
+        Telephony.Sms.MESSAGE_TYPE_SENT -> when (message.status) { Telephony.Sms.STATUS_COMPLETE -> "Delivered"; Telephony.Sms.STATUS_FAILED -> "Delivery failed"; Telephony.Sms.STATUS_PENDING -> "Sent · awaiting delivery"; else -> "Sent" }
         else -> if (message.read == 0) "Unread · Received" else "Received"
     }
 
@@ -633,44 +634,111 @@ class SmsAppActivity : Activity() {
     }
 
     private fun sendMessage(dest: String, text: String, subscriptionId: Int, dialog: android.app.AlertDialog) {
+        var messageId = -1L
         try {
             val manager = if (android.os.Build.VERSION.SDK_INT >= 31 && subscriptionId >= 0)
                 getSystemService(SmsManager::class.java).createForSubscriptionId(subscriptionId)
             else if (subscriptionId >= 0) SmsManager.getSmsManagerForSubscriptionId(subscriptionId)
             else SmsManager.getDefault()
             val parts = manager.divideMessage(text)
-            if (parts.size > 1) manager.sendMultipartTextMessage(dest, null, parts, null, null)
-            else manager.sendTextMessage(dest, null, text, null, null)
-            val values = ContentValues().apply { put(Telephony.Sms.ADDRESS,dest); put(Telephony.Sms.BODY,text); put(Telephony.Sms.DATE,System.currentTimeMillis()); put(Telephony.Sms.TYPE,Telephony.Sms.MESSAGE_TYPE_SENT); put(Telephony.Sms.READ,1) }
-            // Non-default SMS apps can send via SmsManager but may not write the system Sent provider.
-            try { contentResolver.insert(Telephony.Sms.Sent.CONTENT_URI, values) } catch (_: Exception) { }
-            CloudLog.recordOutgoingSms(this, dest, text, System.currentTimeMillis())
-            dialog.dismiss(); threadAddress = dest; render()
-        } catch (e: Exception) { Toast.makeText(this, "Message could not be sent: ${e.message}", Toast.LENGTH_LONG).show() }
+            val now = System.currentTimeMillis()
+            val values = ContentValues().apply {
+                put(Telephony.Sms.ADDRESS, dest)
+                put(Telephony.Sms.BODY, text)
+                put(Telephony.Sms.DATE, now)
+                put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_OUTBOX)
+                put(Telephony.Sms.STATUS, Telephony.Sms.STATUS_PENDING)
+                put(Telephony.Sms.READ, 1)
+            }
+            val rowUri = try { contentResolver.insert(Telephony.Sms.Outbox.CONTENT_URI, values) } catch (_: Exception) { null }
+            messageId = rowUri?.lastPathSegment?.toLongOrNull() ?: -1L
+            val requestBase = (if (messageId > 0L) messageId else now).toInt()
+            val sentIntents = ArrayList<android.app.PendingIntent>()
+            val deliveryIntents = ArrayList<android.app.PendingIntent>()
+            for (part in parts.indices) {
+                val sent = Intent(this, ActionReceiver::class.java).setAction("SMS_SENT")
+                    .putExtra("number", dest).putExtra("message_id", messageId)
+                val delivered = Intent(this, ActionReceiver::class.java).setAction("SMS_DELIVERED")
+                    .putExtra("number", dest).putExtra("message_id", messageId)
+                sentIntents.add(android.app.PendingIntent.getBroadcast(this, requestBase + part * 2, sent,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE))
+                deliveryIntents.add(android.app.PendingIntent.getBroadcast(this, requestBase + part * 2 + 1, delivered,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE))
+            }
+            if (parts.size > 1) manager.sendMultipartTextMessage(dest, null, parts, sentIntents, deliveryIntents)
+            else manager.sendTextMessage(dest, null, text, sentIntents.firstOrNull(), deliveryIntents.firstOrNull())
+
+            // If Android does not allow a non-default SMS app to create an Outbox row,
+            // retain the legacy best-effort Sent entry. Delivery callbacks still report in logs.
+            if (messageId <= 0L) {
+                val sentValues = ContentValues(values).apply {
+                    put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_SENT)
+                    put(Telephony.Sms.STATUS, Telephony.Sms.STATUS_NONE)
+                }
+                try { contentResolver.insert(Telephony.Sms.Sent.CONTENT_URI, sentValues) } catch (_: Exception) { }
+            }
+            CloudLog.recordOutgoingSms(this, dest, text, now)
+            getSharedPreferences("callpilot_messages", MODE_PRIVATE).edit().remove(activeDraftKey).apply()
+            dialog.dismiss()
+            threadAddress = dest
+            render()
+        } catch (e: Exception) {
+            if (messageId > 0L) {
+                try {
+                    val failed = ContentValues().apply {
+                        put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_FAILED)
+                        put(Telephony.Sms.STATUS, Telephony.Sms.STATUS_FAILED)
+                    }
+                    contentResolver.update(Telephony.Sms.CONTENT_URI, failed,
+                        "${Telephony.Sms._ID}=?", arrayOf(messageId.toString()))
+                } catch (_: Exception) { }
+            }
+            Toast.makeText(this, "Message could not be sent: ${e.message}", Toast.LENGTH_LONG).show()
+        }
     }
-    private fun compose(address: String? = null) {
-        val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),0) }
-        val to=EditText(this).apply { hint="Phone number"; setSingleLine(true); setText(address.orEmpty()) }
-        val body=EditText(this).apply { hint="Write a message"; minLines=3; gravity=Gravity.TOP }
-        box.addView(to); box.addView(body)
+
+    private fun compose(address: String? = null, initialBody: String? = null) {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), 0) }
+        val to = EditText(this).apply { hint = "Phone number"; setSingleLine(true); setText(address.orEmpty()) }
+        val body = EditText(this).apply { hint = "Write a message"; minLines = 3; gravity = Gravity.TOP }
+        activeDraftKey = "draft_" + numberKeyForSearch(address.orEmpty()).ifBlank { "new" }
+        val prefs = getSharedPreferences("callpilot_messages", MODE_PRIVATE)
+        body.setText(initialBody ?: prefs.getString(activeDraftKey, "").orEmpty())
+        to.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                val oldKey = activeDraftKey
+                activeDraftKey = "draft_" + numberKeyForSearch(s?.toString().orEmpty()).ifBlank { "new" }
+                if (oldKey != activeDraftKey) prefs.edit().putString(oldKey, body.text.toString()).apply()
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        body.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                prefs.edit().putString(activeDraftKey, s?.toString().orEmpty()).apply()
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        box.addView(to)
+        box.addView(body)
         AlertDialog.Builder(this).setTitle("New message").setView(box)
-            .setNegativeButton("Cancel",null).setPositiveButton("Send",null).show().also { dialog ->
+            .setNegativeButton("Cancel", null).setPositiveButton("Send", null).show().also { dialog ->
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                    val dest=to.text.toString().trim(); val text=body.text.toString()
-                    if(dest.isBlank() || text.isBlank()) { Toast.makeText(this,"Enter a number and message.",Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+                    val dest = to.text.toString().trim()
+                    val message = body.text.toString()
+                    if (dest.isBlank() || message.isBlank()) {
+                        Toast.makeText(this, "Enter a number and message.", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
                     if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
-                        pendingDestination = dest; pendingBody = text; pendingDialog = dialog
+                        pendingDestination = dest
+                        pendingBody = message
+                        pendingDialog = dialog
                         requestPermissions(arrayOf(Manifest.permission.READ_PHONE_STATE), 93)
-                    } else chooseSubscriptionAndSend(dest, text, dialog)
+                    } else chooseSubscriptionAndSend(dest, message, dialog)
                 }
             }
     }
-    override fun onDestroy() {
-        undoRunnable?.let { undoHandler.removeCallbacks(it) }
-        undoRunnable = null
-        undoBar = null
-        super.onDestroy()
-    }
 
 
-}
