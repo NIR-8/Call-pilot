@@ -86,6 +86,7 @@ class CallPilotInCallService : InCallService() {
         super.onCallAdded(call)
         CallSession.calls.addIfAbsent(call)
         CallSession.refreshCurrent()
+        if (call.state != Call.STATE_RINGING) stopService(Intent(this, VipRingtoneService::class.java))
         showCallNotification(CallSession.currentCall)
         call.registerCallback(object : Call.Callback() {
             override fun onStateChanged(call: Call, state: Int) {
