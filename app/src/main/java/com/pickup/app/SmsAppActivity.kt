@@ -10,6 +10,9 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.provider.Telephony
+import android.app.role.RoleManager
+import android.os.Handler
+import android.os.Looper
 import android.provider.ContactsContract
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
@@ -34,6 +37,9 @@ class SmsAppActivity : Activity() {
     private var pendingBody: String? = null
     private var pendingDialog: android.app.AlertDialog? = null
     private lateinit var root: LinearLayout
+    private val undoHandler = Handler(Looper.getMainLooper())
+    private var undoRunnable: Runnable? = null
+    private var undoBar: View? = null
     private fun dp(v: Int) = (v * resources.displayMetrics.density + .5f).toInt()
     private val ink = Color.rgb(28, 28, 30)
     private val muted = Color.rgb(142, 142, 147)
@@ -63,6 +69,9 @@ class SmsAppActivity : Activity() {
         render()
     }
     private fun render() {
+        undoRunnable?.let { undoHandler.removeCallbacks(it) }
+        undoRunnable = null
+        undoBar = null
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(12))
@@ -91,6 +100,7 @@ class SmsAppActivity : Activity() {
             header.addView(button("Cancel") { selectionMode = false; selectedAddresses.clear(); render() })
         } else {
             header.addView(button(if (showTrash) "Inbox" else "Trash") { showTrash = !showTrash; render() })
+            if (showTrash) header.addView(button("Empty Trash") { confirmEmptyTrash() })
             if (!showTrash) header.addView(button("Select") { selectionMode = true; render() })
         }
         root.addView(header, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
@@ -102,7 +112,7 @@ class SmsAppActivity : Activity() {
                 background = surface(Color.WHITE, 13, Color.rgb(229, 229, 234))
             }
             if (showTrash) root.addView(TextView(this).apply {
-                text = "Recycle bin • 30-day hold. Items are hidden only inside CallPilot; Android's default Messages app retains the original SMS."
+                text = "Recycle bin • 30-day hold. Trash tracks individual message IDs, so newer messages from the same number stay in Inbox."
                 textSize = 12f; setTextColor(muted); setPadding(dp(4), 0, dp(4), dp(8))
             })
             if (!showTrash && !selectionMode) {
@@ -148,7 +158,7 @@ class SmsAppActivity : Activity() {
                         if (selectionMode) {
                             if (!selectedAddresses.add(item.first)) selectedAddresses.remove(item.first)
                             list.invalidateViews()
-                        } else if (!showTrash) {
+                        } else {
                             if (item.third == "Start a conversation") compose(item.first)
                             else { threadAddress = item.first; render() }
                         }
