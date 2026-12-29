@@ -106,6 +106,13 @@ class CallScreener : CallScreeningService() {
             }
         }
         Store.log(this, "Incoming call from ${Notifier.name(this, number)}")
+        if (Store.isBlocked(this, number)) {
+            Store.markScreened(this, number)
+            Store.addHandled(this, number, "Blocked number")
+            Store.log(this, "  -> blocked number rejected")
+            respond(details, CallResponse.Builder().setDisallowCall(true).setRejectCall(true).setSkipNotification(true).build())
+            return
+        }
         val k = Store.key(number)
         val seen = Store.seenRecently(this, k, 180_000L)
         val sub = subId(details.accountHandle)
