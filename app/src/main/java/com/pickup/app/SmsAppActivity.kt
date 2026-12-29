@@ -114,7 +114,7 @@ class SmsAppActivity : Activity() {
                 background = surface(Color.WHITE, 13, Color.rgb(229, 229, 234))
             }
             if (showTrash) root.addView(TextView(this).apply {
-                text = "Recycle bin • messages stay hidden until restored or permanently emptied. Trash tracks individual message IDs, so newer messages from the same number stay in Inbox."
+                text = "Recycle bin • 30-day hold. Older messages are purged only when CallPilot has the default SMS role; otherwise they stay safely hidden. Newer messages from the same number stay in Inbox."
                 textSize = 12f; setTextColor(muted); setPadding(dp(4), 0, dp(4), dp(8))
             })
             if (!showTrash && !selectionMode) {
@@ -284,6 +284,20 @@ class SmsAppActivity : Activity() {
                     ids.forEach { result[it] = stamp }
                 }
             } catch (_: Exception) { }
+        }
+        val expiredIds = result.filterValues { now - it >= 30L * 24 * 60 * 60 * 1000 }.keys.toList()
+        if (expiredIds.isNotEmpty()) {
+            val roleHeld = try { getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_SMS) } catch (_: Exception) { false }
+            if (roleHeld) {
+                expiredIds.chunked(400).forEach { batch ->
+                    try {
+                        val marks = batch.joinToString(",") { "?" }
+                        contentResolver.delete(Telephony.Sms.CONTENT_URI,
+                            "${Telephony.Sms._ID} IN ($marks)", batch.map { it.toString() }.toTypedArray())
+                        batch.forEach { result.remove(it) }
+                    } catch (_: Exception) { }
+                }
+            }
         }
         val cleaned = result.entries.joinToString("\n") { "${it.value}|m:${it.key}" }
         if (cleaned != raw) prefs.edit().putString("trash", cleaned).apply()
