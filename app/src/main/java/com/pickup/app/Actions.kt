@@ -27,15 +27,48 @@ object Actions {
         else "$m minute${if (m == 1) "" else "s"}"
 
     @Suppress("DEPRECATION")
+    private fun endCall(c: Context, tm: TelecomManager, number: String): Boolean {
+        val call = CallSession.findCall(number)
+        if (call != null) {
+            if (call.state == android.telecom.Call.STATE_RINGING) call.reject(false, null) else call.disconnect()
+            return true
+        }
+        return tm.endCall()
+    }
+
+    @Suppress("DEPRECATION")
     fun run(c: Context, action: String, number: String, text: String? = null, minutes: Int? = null) {
         val tm = c.getSystemService(TelecomManager::class.java)
         val who = Notifier.name(c, number)
         var smsFailed = false
         try {
             when (action) {
-                "ANSWER" -> { tm.acceptRingingCall(); Store.log(c, "$who: answered") }
+                "ANSWER" -> {
+                    val call = CallSession.findCall(number)
+                    if (call != null) {
+                        if (call.state != android.telecom.Call.STATE_RINGING) {
+                            c.getSystemService(NotificationManager::class.java).cancel(Notifier.NID)
+                            return // A delayed Answer PendingIntent must never affect a later call.
+                        }
+                        call.answer(android.telecom.VideoProfile.STATE_AUDIO_ONLY)
+                    } else {
+                        val pendingNumber = Store.sp(c).getString("miss_pending_number", "").orEmpty()
+                        val state = c.getSystemService(android.telephony.TelephonyManager::class.java).callState
+                        if (pendingNumber != number || state != android.telephony.TelephonyManager.CALL_STATE_RINGING) {
+                            c.getSystemService(NotificationManager::class.java).cancel(Notifier.NID)
+                            return
+                        }
+                        tm.acceptRingingCall()
+                    }
+                    Store.log(c, "$who: answered")
+                }
                 "DECLINE" -> {
-                    if (tm.endCall()) Store.log(c, "$who: declined")
+                    val call = CallSession.findCall(number)
+                    if (call != null) {
+                        if (call.state == android.telecom.Call.STATE_RINGING) call.reject(false, null)
+                        else call.disconnect()
+                        Store.log(c, "$who: declined/ended")
+                    } else if (endCall(c, tm, number)) Store.log(c, "$who: declined")
                     else throw SecurityException("Android did not allow CallPilot to end this call")
                 }
                 "LATER" -> {
@@ -43,26 +76,26 @@ object Actions {
                     val msg = text ?: if (minutes != null) Strings.callback(c, m) else Store.text(c, "msg_later", Strings.later(c))
                     smsFailed = !sms(c, number, msg)
                     if (!smsFailed) {
-                        tm.endCall()
+                        endCall(c, tm, number)
                         remind(c, number, m)
                         Store.log(c, "$who: reply submitted, reminder in ${human(m)}")
                     }
                 }
                 "MEETING" -> {
                     smsFailed = !sms(c, number, text ?: Store.text(c, "msg_meeting", Strings.meeting(c)))
-                    if (!smsFailed) { tm.endCall(); Store.log(c, "$who: texted (meeting)") }
+                    if (!smsFailed) { endCall(c, tm, number); Store.log(c, "$who: texted (meeting)") }
                 }
                 "DRIVING" -> {
                     smsFailed = !sms(c, number, text ?: Store.text(c, "msg_driving", Strings.driving(c)))
-                    if (!smsFailed) { tm.endCall(); Store.log(c, "$who: texted (driving)") }
+                    if (!smsFailed) { endCall(c, tm, number); Store.log(c, "$who: texted (driving)") }
                 }
                 "ASK" -> {
                     smsFailed = !sms(c, number, text ?: Strings.ask(c))
-                    if (!smsFailed) { tm.endCall(); Store.log(c, "$who: asked who/why") }
+                    if (!smsFailed) { endCall(c, tm, number); Store.log(c, "$who: asked who/why") }
                 }
                 "CUSTOM" -> if (!text.isNullOrBlank()) {
                     smsFailed = !sms(c, number, text)
-                    if (!smsFailed) { tm.endCall(); Store.log(c, "$who: texted custom reply") }
+                    if (!smsFailed) { endCall(c, tm, number); Store.log(c, "$who: texted custom reply") }
                 }
             }
             if (smsFailed) {
