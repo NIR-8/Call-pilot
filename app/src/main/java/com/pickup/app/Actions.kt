@@ -42,7 +42,12 @@ object Actions {
                         }
                         call.answer(android.telecom.VideoProfile.STATE_AUDIO_ONLY)
                     } else {
-                        // In non-default-dialer mode Telecom may be the only available control.
+                        val pendingNumber = Store.sp(c).getString("miss_pending_number", "").orEmpty()
+                        val state = c.getSystemService(android.telephony.TelephonyManager::class.java).callState
+                        if (pendingNumber != number || state != android.telephony.TelephonyManager.CALL_STATE_RINGING) {
+                            c.getSystemService(NotificationManager::class.java).cancel(Notifier.NID)
+                            return
+                        }
                         tm.acceptRingingCall()
                     }
                     Store.log(c, "$who: answered")
