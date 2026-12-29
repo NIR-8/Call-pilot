@@ -261,7 +261,7 @@ class SmsAppActivity : Activity() {
                 val stamp = split[0].toLongOrNull() ?: 0L
                 val value = split[1]
                 val id = if (value.startsWith("m:")) value.substringAfter("m:").toLongOrNull() else null
-                if (now - stamp in 0..(30L * 24 * 60 * 60 * 1000)) {
+                if (stamp > 0L && stamp <= now) {
                     if (id != null && id > 0L) result[id] = stamp
                     else {
                         val address = android.net.Uri.decode(value)
