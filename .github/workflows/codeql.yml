@@ -62,7 +62,7 @@ jobs:
     # Use the same Java and Gradle versions as the Android APK workflow.
     - name: Set up Java
       if: matrix.language == 'java-kotlin'
-      uses: actions/setup-java@v4
+      uses: actions/setup-java@v6
       with:
         distribution: temurin
         java-version: '17'
