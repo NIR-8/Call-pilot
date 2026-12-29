@@ -44,6 +44,7 @@ class VipRingtoneService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (ringtone?.isPlaying == true) return START_NOT_STICKY
         try {
             createChannel()
             val stop = PendingIntent.getService(
@@ -111,8 +112,7 @@ class VipRingtoneService : Service() {
                     override fun onCallStateChanged(state: Int) {
                         if (state == TelephonyManager.CALL_STATE_RINGING) sawRinging = true
                         else if (sawRinging) handler.post { stopSelf() }
-                        else if (android.os.SystemClock.elapsedRealtime() - startedAt > 2500L &&
-                            state == TelephonyManager.CALL_STATE_IDLE) handler.post { stopSelf() }
+
                     }
                 }
                 phoneCallback = callback
@@ -123,8 +123,7 @@ class VipRingtoneService : Service() {
                     override fun onCallStateChanged(state: Int, phoneNumber: String?) {
                         if (state == TelephonyManager.CALL_STATE_RINGING) sawRinging = true
                         else if (sawRinging) handler.post { stopSelf() }
-                        else if (android.os.SystemClock.elapsedRealtime() - startedAt > 2500L &&
-                            state == TelephonyManager.CALL_STATE_IDLE) handler.post { stopSelf() }
+
                     }
                 }
                 legacyListener = listener
