@@ -14,8 +14,10 @@ class RespondViaMessageService : Service() {
         if (address.isNotBlank() && body.isNotBlank()) {
             try {
                 val manager = if (android.os.Build.VERSION.SDK_INT >= 31) getSystemService(SmsManager::class.java) else SmsManager.getDefault()
-                manager.sendTextMessage(address, null, body, null, null)
-            } catch (_: Exception) { }
+                manager.sendMultipartTextMessage(address, null, manager.divideMessage(body), null, null)
+            } catch (e: Exception) {
+                Store.log(this, "  ! Respond-via-message SMS failed (${e.javaClass.simpleName})")
+            }
         }
         stopSelf(startId)
         return START_NOT_STICKY

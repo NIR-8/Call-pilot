@@ -124,6 +124,13 @@ class CallScreener : CallScreeningService() {
                     else if (custom.isNotBlank()) custom else if (vm > 0) Strings.callAfter(this, Store.busyLeftMinutes(this)) else Store.text(this, "busy_msg", Strings.working(this))
                 Actions.sms(this, number, reply)
             } else false
+            // Release the cooldown reserved by shouldTextBusy if the SMS was not queued.
+            if (shouldText && !queued) {
+                val sp = Store.sp(this)
+                val kept = sp.getString("busy_texted", "").orEmpty().split(",")
+                    .filter { it.isNotEmpty() && it.substringBefore(":") != k }
+                sp.edit().putString("busy_texted", kept.joinToString(",")).apply()
+            }
             if (!shouldText || queued) Store.markScreened(this, number)
             Store.addHandled(this, number, when {
                 queued -> "Busy mode: reply queued"
