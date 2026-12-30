@@ -105,8 +105,9 @@ class CallScreener : CallScreeningService() {
         // Let Android/carrier call-waiting behavior proceed; only send the configured courtesy SMS.
         val phoneState = try { getSystemService(TelephonyManager::class.java).callState } catch (e: Exception) { TelephonyManager.CALL_STATE_IDLE }
         if (phoneState == TelephonyManager.CALL_STATE_OFFHOOK && Store.flag(this, "reply_busyline", true)) {
-            val msg = if (Store.isCoworker(this, number)) Store.coworkerReply(this, "busy")
-                else Store.personalizedReply(this, number, "busy_line", Store.text(this, "busyline_msg", "I'm already on another call. I'll call you back as soon as I'm free."))
+            val rawMessage = if (Store.isCoworker(this, number)) Store.coworkerReply(this, "busy")
+                else Store.text(this, "busyline_msg", "I'm already on another call. I'll call you back as soon as I'm free.")
+            val msg = Store.personalizedReply(this, number, "busy_line", rawMessage)
             val queued = Actions.sms(this, number, msg)
             if (queued) Store.markScreened(this, number)
             Store.addHandled(this, number, if (queued) "Busy line: reply queued" else "Busy line: SMS failed")
@@ -121,8 +122,9 @@ class CallScreener : CallScreeningService() {
             val shouldText = Store.shouldTextBusy(this, k)
             val queued = if (shouldText) {
                 val custom = Store.sp(this).getString("busy_custom", "") ?: ""
-                val reply = if (Store.isCoworker(this, number)) Store.coworkerReply(this, "busy")
-                    else Store.personalizedReply(this, number, "busy", if (custom.isNotBlank()) custom else if (vm > 0) Strings.callAfter(this, Store.busyLeftMinutes(this)) else Store.text(this, "busy_msg", Strings.working(this)))
+                val rawReply = if (Store.isCoworker(this, number)) Store.coworkerReply(this, "busy")
+                    else if (custom.isNotBlank()) custom else if (vm > 0) Strings.callAfter(this, Store.busyLeftMinutes(this)) else Store.text(this, "busy_msg", Strings.working(this))
+                val reply = Store.personalizedReply(this, number, "busy", rawReply)
                 Actions.sms(this, number, reply)
             } else false
             // Release the cooldown reserved by shouldTextBusy if the SMS was not queued.
