@@ -89,7 +89,8 @@ class CallScreener : CallScreeningService() {
             if (Store.flag(this, "viptext", true)) {
                 val vSch = Store.activeSchedule(this)
                 if (vSch != null && vSch != 1 && Store.shouldTextVip(this, k)) {
-                    val queued = Actions.sms(this, number, Store.text(this, "s${vSch}_msg", Strings.working(this)), true)
+                    val vipTemplate = Store.text(this, "s${vSch}_msg", Strings.working(this))
+                    val queued = Actions.sms(this, number, Store.personalizedReply(this, number, "vip", vipTemplate), true)
                     if (queued) Store.markScreened(this, number)
                     Store.log(this, if (queued) "  -> VIP courtesy SMS queued" else "  ! VIP courtesy SMS could not be queued")
                 }
@@ -105,7 +106,7 @@ class CallScreener : CallScreeningService() {
         val phoneState = try { getSystemService(TelephonyManager::class.java).callState } catch (e: Exception) { TelephonyManager.CALL_STATE_IDLE }
         if (phoneState == TelephonyManager.CALL_STATE_OFFHOOK && Store.flag(this, "reply_busyline", true)) {
             val msg = if (Store.isCoworker(this, number)) Store.coworkerReply(this, "busy")
-                else Store.text(this, "busyline_msg", "I'm already on another call. I'll call you back as soon as I'm free.")
+                else Store.personalizedReply(this, number, "busy_line", Store.text(this, "busyline_msg", "I'm already on another call. I'll call you back as soon as I'm free."))
             val queued = Actions.sms(this, number, msg)
             if (queued) Store.markScreened(this, number)
             Store.addHandled(this, number, if (queued) "Busy line: reply queued" else "Busy line: SMS failed")
@@ -121,7 +122,7 @@ class CallScreener : CallScreeningService() {
             val queued = if (shouldText) {
                 val custom = Store.sp(this).getString("busy_custom", "") ?: ""
                 val reply = if (Store.isCoworker(this, number)) Store.coworkerReply(this, "busy")
-                    else if (custom.isNotBlank()) custom else if (vm > 0) Strings.callAfter(this, Store.busyLeftMinutes(this)) else Store.text(this, "busy_msg", Strings.working(this))
+                    else Store.personalizedReply(this, number, "busy", if (custom.isNotBlank()) custom else if (vm > 0) Strings.callAfter(this, Store.busyLeftMinutes(this)) else Store.text(this, "busy_msg", Strings.working(this)))
                 Actions.sms(this, number, reply)
             } else false
             // Release the cooldown reserved by shouldTextBusy if the SMS was not queued.
@@ -149,7 +150,9 @@ class CallScreener : CallScreeningService() {
         if (sch != null) {
             val shouldText = Store.flag(this, "s${sch}_text", true)
             val cooldownAllowed = shouldText && Store.shouldTextAutoReply(this, number)
-            val queued = if (cooldownAllowed) Actions.sms(this, number, Store.text(this, "s${sch}_msg", if (sch == 1) Strings.sleeping(this) else Strings.working(this))) else false
+            val scheduleTemplate = Store.text(this, "s${sch}_msg", if (sch == 1) Strings.sleeping(this) else Strings.working(this))
+            val scheduleSituation = if (sch == 1) "sleeping" else "schedule"
+            val queued = if (cooldownAllowed) Actions.sms(this, number, Store.personalizedReply(this, number, scheduleSituation, scheduleTemplate)) else false
             val sn = Store.sp(this).getString("s${sch}_name", "")?.takeIf { it.isNotBlank() } ?: "schedule $sch"
             // Suppress the call-log fallback when the schedule intentionally handled
             // the call (SMS off, cooldown active, or SMS accepted). If submission fails,
