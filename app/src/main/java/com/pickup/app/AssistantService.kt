@@ -29,6 +29,7 @@ class AssistantService : Service() {
     private var tts: TextToSpeech? = null
     private var mp: MediaPlayer? = null
     private var backingMusic: MediaPlayer? = null
+    private var speaking = false
     private var customRingtone = false
     private var ringtoneUri = ""
     private var audioManager: AudioManager? = null
@@ -76,6 +77,7 @@ class AssistantService : Service() {
         tcb = null
         finished = false
         destroyed = false
+        speaking = false
         sawRinging = false
         test = i?.getBooleanExtra("test", false) ?: false
         preview = i?.getBooleanExtra("preview", false) ?: false
@@ -102,6 +104,8 @@ class AssistantService : Service() {
             return START_NOT_STICKY
         }
         startAt = android.os.SystemClock.elapsedRealtime()
+        stopVibration()
+        if (customRingtone && !demo) startVibration()
         val callWatchStarted = if (!demo) watchCall() else false
         if (!demo) startAnswerGestures()
         if (customRingtone && !demo && !callWatchStarted) {
@@ -122,7 +126,7 @@ class AssistantService : Service() {
                 stopBackingMusic()
                 stopSelfResult(id)
             }
-        }, 60_000L)
+        }, 90_000L)
         return START_NOT_STICKY
     }
 
@@ -134,7 +138,7 @@ class AssistantService : Service() {
         }
         val sp = Store.sp(this)
         source.setAudioAttributes(AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
         val lang = sp.getString("lang", "") ?: ""
         eff = lang
@@ -154,7 +158,7 @@ class AssistantService : Service() {
         tts?.setPitch(1.0f)
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(u: String?) {}
-            override fun onError(u: String?) { h.post { if (tts === source && !customRingtone) stopSelf() } }
+            override fun onError(u: String?) { h.post { if (tts === source) { duckRingtone(false); if (!customRingtone) stopSelf() } } }
             override fun onDone(u: String?) {
                 h.post {
                     if (tts === source && u == "announcement") {
@@ -163,6 +167,7 @@ class AssistantService : Service() {
                              Store.flag(this@AssistantService, "gesture_backtap_answer", false))
                         if (!customRingtone) stopBackingMusic()
                         releaseAnnouncementAudioFocus()
+                        duckRingtone(false)
                         if (!keepForGestures && !customRingtone) stopSelf()
                     }
                 }
@@ -209,7 +214,7 @@ class AssistantService : Service() {
         val gain = if (mode == 1) AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
                    else AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
         val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
         try {
             if (Build.VERSION.SDK_INT >= 26) {
@@ -250,12 +255,12 @@ class AssistantService : Service() {
             val m = MediaPlayer()
             mp = m
             m.setAudioAttributes(AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             m.setDataSource(f.absolutePath)
-            m.setOnCompletionListener { f.delete(); if (!customRingtone) stopBackingMusic(); releaseAnnouncementAudioFocus(); if (!customRingtone) stopSelf() }
+            m.setOnCompletionListener { f.delete(); duckRingtone(false); if (!customRingtone) stopBackingMusic(); releaseAnnouncementAudioFocus(); if (!customRingtone) stopSelf() }
             m.setOnErrorListener { _, _, _ -> f.delete(); if (!customRingtone) stopBackingMusic(); releaseAnnouncementAudioFocus(); speakTts(text); true }
-            m.setOnPreparedListener { startBackingMusic(); it.start() }
+            m.setOnPreparedListener { startBackingMusic(); duckRingtone(true); it.start() }
             m.prepareAsync()
         } catch (e: Exception) { f.delete(); if (!customRingtone) stopBackingMusic(); releaseAnnouncementAudioFocus(); speakTts(text) }
     }
@@ -264,6 +269,7 @@ class AssistantService : Service() {
         val t = tts ?: return
         requestAnnouncementAudioFocus()
         startBackingMusic()
+        duckRingtone(true)
         val base = 100 + Store.sp(this).getInt("pause", 50) * 8
         val parts = text.split(Regex("(?<=[.!?।,;:])\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
         if (parts.isEmpty()) { if (!customRingtone) stopSelf(); return }
@@ -280,10 +286,17 @@ class AssistantService : Service() {
     }
 
 
-    /** Plays the selected imported ringtone continuously until the call ends. */
-    private fun startBackingMusic() {
+    /** Keep the ringtone low while the voice speaks so the words are not drowned. */
+    private fun duckRingtone(on: Boolean) {
+        speaking = on
+        val level = if (on) 0.15f else 1.0f
+        try { backingMusic?.setVolume(level, level) } catch (_: Exception) { }
+    }
+
+    /** Plays the CallPilot ringtone continuously until the call ends. */
+    private fun startBackingMusic(fallback: android.net.Uri? = null) {
         if (backingMusic != null) return
-        val uri = ringtoneUri.takeIf { it.isNotBlank() }?.let { android.net.Uri.parse(it) }
+        val uri = fallback ?: ringtoneUri.takeIf { it.isNotBlank() }?.let { android.net.Uri.parse(it) }
             ?: AnnouncementMusic.choose(this)?.first ?: return
         try {
             val player = MediaPlayer()
@@ -293,11 +306,19 @@ class AssistantService : Service() {
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             player.setDataSource(this, uri)
             player.isLooping = true
-            player.setVolume(1.0f, 1.0f)
+            val level = if (speaking) 0.15f else 1.0f
+            player.setVolume(level, level)
             player.setOnPreparedListener { if (!destroyed && !finished) it.start() else stopBackingMusic() }
-            player.setOnErrorListener { _, _, _ -> stopBackingMusic(); true }
+            player.setOnErrorListener { _, _, _ -> ringtoneFailed(uri); true }
             player.prepareAsync()
-        } catch (_: Exception) { stopBackingMusic() }
+        } catch (_: Exception) { ringtoneFailed(uri) }
+    }
+
+    /** An unreadable imported file must not leave the call silent: fall back to the chime. */
+    private fun ringtoneFailed(uri: android.net.Uri) {
+        stopBackingMusic()
+        val chime = AnnouncementMusic.chime(this)?.first ?: return
+        if (chime != uri) startBackingMusic(chime)
     }
 
     private fun stopBackingMusic() {
@@ -305,6 +326,20 @@ class AssistantService : Service() {
         backingMusic = null
         try { player?.setOnPreparedListener(null); player?.setOnErrorListener(null); player?.stop() } catch (_: Exception) { }
         try { player?.release() } catch (_: Exception) { }
+    }
+
+    private fun startVibration() {
+        if (getSystemService(AudioManager::class.java)?.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
+        try {
+            @Suppress("DEPRECATION")
+            getSystemService(Vibrator::class.java)?.vibrate(
+                VibrationEffect.createWaveform(longArrayOf(0L, 800L, 1200L), 0),
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build())
+        } catch (_: Exception) { }
+    }
+
+    private fun stopVibration() {
+        try { getSystemService(Vibrator::class.java)?.cancel() } catch (_: Exception) { }
     }
 
     private fun watchCall(): Boolean {
@@ -432,6 +467,7 @@ class AssistantService : Service() {
         destroyed = true
         finished = true
         stopAnswerGestures()
+        stopVibration()
         h.removeCallbacksAndMessages(null)
         try { tts?.stop(); tts?.shutdown(); mp?.release(); stopBackingMusic() } catch (e: Exception) { }
         releaseAnnouncementAudioFocus()

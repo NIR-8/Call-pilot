@@ -48,12 +48,40 @@ object AnnouncementMusic {
     /** Mode 1 uses the selected track; mode 2 chooses a random library entry for each call. */
     fun choose(context: Context): Pair<Uri, String>? {
         val all = tracks(context)
-        if (all.isEmpty()) return null
+        if (all.isEmpty()) return chime(context)
         return when (Store.sp(context).getInt("announcement_music_mode", 0)) {
             1 -> all.firstOrNull { it.first.toString() == Store.sp(context).getString("announcement_music_selected", "") } ?: all.first()
             2 -> all.random()
-            else -> null
+            else -> chime(context)
         }
+    }
+
+    /** CallPilot's own ringtone, generated on the phone, so the system default is never needed. */
+    fun chime(context: Context): Pair<Uri, String>? = try {
+        val file = java.io.File(context.filesDir, "callpilot_chime.wav")
+        if (file.length() < 1000L) writeChime(file)
+        Uri.fromFile(file) to "CallPilot chime"
+    } catch (_: Exception) { null }
+
+    /** Two soft notes and a pause (2 seconds, 16-bit mono WAV); the player loops it. */
+    private fun writeChime(file: java.io.File) {
+        val rate = 22050
+        val samples = rate * 2
+        val data = java.nio.ByteBuffer.allocate(44 + samples * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        data.put("RIFF".toByteArray()).putInt(36 + samples * 2).put("WAVEfmt ".toByteArray())
+        data.putInt(16).putShort(1).putShort(1).putInt(rate).putInt(rate * 2).putShort(2).putShort(16)
+        data.put("data".toByteArray()).putInt(samples * 2)
+        val note = rate * 2 / 5
+        for (i in 0 until samples) {
+            val value = if (i < note * 2) {
+                val hz = if (i < note) 880.0 else 1174.7
+                val fade = 1.0 - (i % note).toDouble() / note
+                val attack = minOf(1.0, (i % note) / 200.0)
+                Math.sin(2 * Math.PI * hz * i / rate) * fade * attack * 0.8
+            } else 0.0
+            data.putShort((value * Short.MAX_VALUE).toInt().toShort())
+        }
+        file.writeBytes(data.array())
     }
 
     private fun save(context: Context, tracks: List<Pair<Uri, String>>) {
