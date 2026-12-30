@@ -94,7 +94,6 @@ class HomeActivity : Activity() {
             setBackgroundColor(Color.parseColor("#F2F7F6"))
         }
         root.addView(card)
-        root.addView(button(if (busy) "Change busy time" else "Busy", true) { startActivity(Intent(this, BusyTimeActivity::class.java)) }, wide())
         if (busy) root.addView(button("I'm back", false) {
             Store.stopBusy(this)
             PickupWidget.refresh(this)
