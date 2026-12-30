@@ -100,7 +100,6 @@ class HomeActivity : Activity() {
             PickupWidget.refresh(this)
             render()
         }, wide())
-        root.addView(button("Phone", false) { startActivity(Intent(this, DialerActivity::class.java)) }, wide())
         root.addView(button("Settings", false) { startActivity(Intent(this, MainActivity::class.java).putExtra("show_profile", true)) }, wide())
         setContentView(root)
     }
