@@ -12,6 +12,37 @@ object Store {
     fun text(c: Context, name: String, def: String): String =
         sp(c).getString(name, null)?.takeIf { it.isNotBlank() } ?: def
 
+
+    /**
+     * Personalize every automatic courtesy SMS for its recipient.
+     * Custom messages may use {name}, {caller}, and {situation}; otherwise a natural
+     * recipient-specific greeting is added. Unknown numbers get a neutral greeting.
+     */
+    fun personalizedReply(c: Context, number: String, situation: String, template: String): String {
+        val contactName = try { Notifier.lookup(c, number)?.trim()?.takeIf { it.isNotBlank() } } catch (_: Exception) { null }
+        val savedName = coworkers(c).firstOrNull { key(it.first) == key(number) }?.second?.trim()
+        val fullName = contactName?.takeIf { it.isNotBlank() && it != number } ?: savedName?.takeIf { it.isNotBlank() }
+        val firstName = fullName?.substringBefore(" ")?.trim().orEmpty()
+        val context = when (situation) {
+            "busy_line" -> "already on another call"
+            "busy" -> "temporarily busy"
+            "sleeping" -> "resting"
+            "schedule" -> "unavailable during the current schedule"
+            "vip" -> "currently unavailable"
+            else -> "unavailable right now"
+        }
+        var body = template.trim()
+            .replace("{name}", firstName.ifBlank { "there" }, ignoreCase = true)
+            .replace("{caller}", fullName ?: "there", ignoreCase = true)
+            .replace("{situation}", context, ignoreCase = true)
+        if (body.isBlank()) body = "I'm unavailable right now, but I'll get back to you as soon as I can."
+        val hasPersonalizationToken = template.contains("{name}", true) ||
+            template.contains("{caller}", true) || template.contains("{situation}", true)
+        if (hasPersonalizationToken) return body
+        val greeting = if (firstName.isNotBlank()) "Hi $firstName," else "Hello,"
+        return "$greeting $body"
+    }
+
     fun vips(c: Context): List<Pair<String, String>> =
         (sp(c).getString("vips", "") ?: "").split("\n").filter { it.contains("|") }
             .map { it.substringBefore("|") to it.substringAfter("|") }
