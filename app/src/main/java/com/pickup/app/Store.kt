@@ -22,7 +22,9 @@ object Store {
         val contactName = try { Notifier.lookup(c, number)?.trim()?.takeIf { it.isNotBlank() } } catch (_: Exception) { null }
         val savedName = coworkers(c).firstOrNull { key(it.first) == key(number) }?.second?.trim()
         val fullName = contactName?.takeIf { it.isNotBlank() && it != number } ?: savedName?.takeIf { it.isNotBlank() }
-        val firstName = fullName?.substringBefore(" ")?.trim().orEmpty()
+        // Skip initials and titles: "T V Manoj" and "Dr. Ravi" must not become "T" or "Dr".
+        val firstName = fullName?.split(Regex("[\\s.]+"))
+            ?.firstOrNull { it.length > 1 && it.any(Char::isLetter) && it.lowercase(Locale.ROOT) !in setOf("mr", "mrs", "ms", "dr") }.orEmpty()
         val context = when (situation) {
             "busy_line" -> "already on another call"
             "busy" -> "temporarily busy"
@@ -39,6 +41,12 @@ object Store {
         val hasPersonalizationToken = template.contains("{name}", true) ||
             template.contains("{caller}", true) || template.contains("{situation}", true)
         if (hasPersonalizationToken) return body
+        // Don't greet twice: put the name into a greeting the template already has.
+        val opening = Regex("^(hi|hey|hello)\\s*[,!]", RegexOption.IGNORE_CASE).find(body)
+        if (opening != null) return if (firstName.isBlank()) body
+            else "${opening.groupValues[1]} $firstName," + body.substring(opening.range.last + 1)
+        // Never prefix an English greeting to a Hindi, Telugu, Kannada or Tamil text.
+        if (body.any { it.isLetter() && it.code > 0x024F }) return body
         val greeting = if (firstName.isNotBlank()) "Hi $firstName," else "Hello,"
         return "$greeting $body"
     }

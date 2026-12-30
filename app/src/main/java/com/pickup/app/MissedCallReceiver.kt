@@ -109,7 +109,8 @@ class MissedCallReceiver : BroadcastReceiver() {
                     return@Thread
                 }
                 // Do not claim a reply was queued when Android rejected SMS submission.
-                val submitted = Actions.sms(context, number, message)
+                val reply = Store.personalizedReply(context, number, "missed", message)
+                val submitted = Actions.sms(context, number, reply)
                 if (!submitted) {
                     Store.clearAutoReplyCooldown(context, number)
                     Store.addHandled(context, number, if (silent) "Missed call (silent/vibrate): SMS submission failed" else "Missed call: SMS submission failed")
