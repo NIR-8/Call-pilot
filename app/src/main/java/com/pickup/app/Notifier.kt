@@ -3,7 +3,6 @@ package com.pickup.app
 import android.app.*
 import android.content.*
 import android.content.pm.PackageManager
-import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
 import android.provider.ContactsContract
@@ -97,28 +96,6 @@ object Notifier {
                 .setContentIntent(open).setAutoCancel(true)
                 .setCategory(NotificationCompat.CATEGORY_ERROR).build()
             manager.notify(61002, n)
-        } catch (_: Exception) { }
-    }
-
-    fun newSms(c: Context, address: String, receivedAt: Long) {
-        try {
-            val manager = c.getSystemService(NotificationManager::class.java)
-            val channelId = "callpilot_messages"
-            if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
-                NotificationChannel(channelId, "Messages", NotificationManager.IMPORTANCE_HIGH))
-            val intent = Intent(c, SmsAppActivity::class.java).putExtra("address", address)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            val notificationId = 50000 + ((receivedAt / 1000L).toInt() xor address.hashCode()).and(0x3fff)
-            val pending = PendingIntent.getActivity(c, notificationId, intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            val n = NotificationCompat.Builder(c, channelId)
-                .setSmallIcon(android.R.drawable.sym_action_email)
-                .setContentTitle("New message from " + name(c, address))
-                .setContentText("Tap to read your message")
-                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-                .setContentIntent(pending).setAutoCancel(true).build()
-            manager.notify(notificationId, n)
         } catch (_: Exception) { }
     }
 

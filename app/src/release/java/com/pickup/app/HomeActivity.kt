@@ -18,6 +18,7 @@ import java.util.Date
 /** Home screen: a live status card with Busy and "I'm back" buttons. */
 class HomeActivity : Activity() {
     private val teal = Color.parseColor("#00796B")
+    private var shown = ""
     private val handler = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
@@ -78,6 +79,11 @@ class HomeActivity : Activity() {
             sch != null -> "Till " + time(Store.scheduleEnd(this, sch))
             else -> "Calls ring normally"
         }
+
+        // Rebuild only when something visible changed, so the screen does not flicker.
+        val key = "$title|$detail|$busy"
+        if (key == shown) return
+        shown = key
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
