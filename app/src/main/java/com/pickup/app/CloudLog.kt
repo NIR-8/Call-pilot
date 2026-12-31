@@ -506,7 +506,7 @@ object CloudLog {
                 if (code == 401) synchronized(lock) { token = ""; tokenExp = 0L }
                 // Preserve every failed entry, including 403/rules errors. A backend
                 // misconfiguration must never silently erase the user's queued history.
-                diag(c, "Call-log sync deferred (HTTP $code); queued data retained for retry.")
+                if (code != -1) diag(c, "Call-log sync deferred (HTTP $code); queued data retained for retry.")
                 break
             }
             Store.sp(c).edit().putString("cl_queue", q.joinToString("\n")).apply()
@@ -628,7 +628,7 @@ fun fastPoll(c: Context): Boolean {
         if (resultCode !in listOf(200, 201)) {
             val message = "Phone status sync failed (HTTP $resultCode; encrypted payload ${e.third.length} chars)."
             setDiag(c, message)
-            diag(c, message)
+            if (resultCode != -1) diag(c, message)
         }
     }
 
@@ -741,7 +741,9 @@ fun fastPoll(c: Context): Boolean {
     private fun runCommand(c: Context, j: JSONObject): Boolean {
         val sent = j.optLong("t", 0L)
         val age = System.currentTimeMillis() - sent
-        if (age > 30 * 60_000L || age < -10 * 60_000L) { ack(c, sent, "Ignored (too old, or the clocks differ)"); return true }
+        val lasting = j.optString("c") in listOf("app_enabled", "busy", "stop", "offline", "ringer", "schedule", "schedule_config")
+        val limit = if (lasting) 12 * 3_600_000L else 30 * 60_000L
+        if (age > limit || age < -10 * 60_000L) { ack(c, sent, "Ignored (too old, or the clocks differ)"); return true }
         when (j.optString("c")) {
             "app_enabled" -> {
                 val enabled = j.optBoolean("on", true)
