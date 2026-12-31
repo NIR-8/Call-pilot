@@ -98,8 +98,8 @@ class MissedCallReceiver : BroadcastReceiver() {
                 } else {
                     val key = if (silent) "silent_msg" else "missed_msg"
                     val fallback = if (silent)
-                        "Sorry, I couldn't answer your call because my phone was on silent or vibrate. I'll get back to you."
-                    else "Sorry, I missed your call. I'll get back to you as soon as I can."
+                        "My phone was on silent. I'll call you back soon."
+                    else "I couldn't take your call just now. I'll call you back soon."
                     Store.text(context, key, fallback)
                 }
                 // Share a per-number 10-minute cooldown with scheduled auto-replies.

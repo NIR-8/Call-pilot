@@ -400,15 +400,18 @@ class AssistantService : Service() {
                 lastX = x; lastY = y; lastZ = z
 
                 if (prefs.getBoolean("gesture_shake_answer", false) &&
-                    sqrt((dx * dx + dy * dy).toDouble()) > 15.0 &&
-                    now - lastShakeAt > 1400L) {
+                    sqrt((dx * dx + dy * dy).toDouble()) > 24.0 &&
+                    now - lastShakeAt > 450L) {
+                    // Two separate hard shakes within 2 seconds; a single jolt only buzzes.
+                    val second = lastShakeAt > 0L && now - lastShakeAt < 2000L
                     lastShakeAt = now
-                    rejectFromGesture("shake")
-                    return
+                    if (second) { rejectFromGesture("double shake"); return }
+                    @Suppress("DEPRECATION")
+                    getSystemService(android.os.Vibrator::class.java)?.vibrate(80L)
                 }
 
                 // A sharp pair of back-panel taps produces two brief Z-axis impulses.
-                if (prefs.getBoolean("gesture_backtap_answer", false) && dz > 16f) {
+                if (prefs.getBoolean("gesture_backtap_answer", false) && dz > 16f && dx < 6f && dy < 6f) {
                     if (lastBackTapAt > 0L && now - lastBackTapAt in 90L..480L &&
                         now - lastBackTapPairAt > 1400L) {
                         lastBackTapPairAt = now

@@ -616,7 +616,8 @@ fun fastPoll(c: Context): Boolean {
                 .put("on", Store.flag(c, "s${i}_on", false))
                 .put("days", Store.sp(c).getInt("s${i}_days", 127))
                 .put("start", Store.sp(c).getInt("s${i}_start", Store.defStart[i]))
-                .put("end", Store.sp(c).getInt("s${i}_end", Store.defEnd[i])))
+                .put("end", Store.sp(c).getInt("s${i}_end", Store.defEnd[i]))
+                .put("msg", (Store.sp(c).getString("s${i}_msg", "") ?: "").take(300)))
         }
         obj.put("schedules", schedules)
         val e = encryptJson(c, obj) ?: return
@@ -814,6 +815,12 @@ fun fastPoll(c: Context): Boolean {
                     .putInt("s${selected}_start", start)
                     .putInt("s${selected}_end", end)
                     .apply()
+                if (j.has("msg")) {
+                    val text = j.optString("msg").trim().take(300)
+                    val edit = Store.sp(c).edit()
+                    if (text.isEmpty()) edit.remove("s${selected}_msg") else edit.putString("s${selected}_msg", text)
+                    edit.apply()
+                }
                 PickupWidget.refresh(c)
                 val name = Store.scheduleName(c, selected)
                 Store.log(c, "Remote command: updated $name days and times")

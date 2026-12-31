@@ -78,11 +78,11 @@ object Strings {
         val t = if (l in setOf("hi-IN", "te-IN", "kn-IN", "ta-IN")) span(l, m)
             else when (m) { 30 -> "half an hour"; 60 -> "an hour"; else -> Actions.human(m) }
         return pick(l,
-            "Sorry, I can't take your call right now. Please call me after $t.",
-            "माफ़ कीजिए, मैं अभी आपकी कॉल नहीं ले सकता। कृपया $t बाद कॉल करें।",
-            "క్షమించండి, ఇప్పుడు మీ కాల్ తీసుకోలేను. దయచేసి $t తర్వాత కాల్ చేయండి.",
-            "ಕ್ಷಮಿಸಿ, ಈಗ ನಿಮ್ಮ ಕರೆ ಸ್ವೀಕರಿಸಲು ಆಗುವುದಿಲ್ಲ. ದಯವಿಟ್ಟು $t ನಂತರ ಕರೆ ಮಾಡಿ.",
-            "மன்னிக்கவும், இப்போது உங்கள் அழைப்பை எடுக்க முடியாது. தயவுசெய்து $t கழித்து அழைக்கவும்.")
+            "I'm busy right now. Please call me after $t.",
+            "मैं अभी आपकी कॉल नहीं ले सकता। कृपया $t बाद कॉल करें।",
+            "ఇప్పుడు మీ కాల్ తీసుకోలేను. దయచేసి $t తర్వాత కాల్ చేయండి.",
+            "ಈಗ ನಿಮ್ಮ ಕರೆ ಸ್ವೀಕರಿಸಲು ಆಗುವುದಿಲ್ಲ. ದಯವಿಟ್ಟು $t ನಂತರ ಕರೆ ಮಾಡಿ.",
+            "இப்போது உங்கள் அழைப்பை எடுக்க முடியாது. தயவுசெய்து $t கழித்து அழைக்கவும்.")
     }
     // Default SMS texts (language chosen in settings)
     fun later(c: Context) = pick(cur(c),

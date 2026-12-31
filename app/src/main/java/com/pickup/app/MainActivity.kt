@@ -594,11 +594,11 @@ class MainActivity : Activity() {
         val missed = card("Missed-call replies", "Automatic SMS after a call is confirmed as unanswered")
         missed.addView(sw("Reply to unanswered calls", "reply_missed", true,
             "Checks the phone call history after the call ends; answered calls are not texted"))
-        missed.addView(field("Sorry, I missed your call. I'll get back to you as soon as I can.", "missed_msg"), lp(t = 2))
+        missed.addView(field("I couldn't take your call just now. I'll call you back soon.", "missed_msg"), lp(t = 2))
         missed.addView(View(this).apply { setBackgroundColor(cLine) }, lp(h = 1, t = 12, b = 8))
         missed.addView(sw("Reply when phone is silent or vibrating", "reply_silent", true,
             "Uses a separate message when the call is missed in silent or vibrate mode"))
-        missed.addView(field("Sorry, I couldn't answer because my phone was on silent or vibrate. I'll call you back.", "silent_msg"), lp(t = 2))
+        missed.addView(field("My phone was on silent. I'll call you back soon.", "silent_msg"), lp(t = 2))
         missed.addView(View(this).apply { setBackgroundColor(cLine) }, lp(h = 1, t = 12, b = 8))
         missed.addView(sw("Reply when I'm already on another call", "reply_busyline", true,
             "Sends a courtesy SMS but leaves call-waiting behavior unchanged"))
@@ -707,7 +707,7 @@ class MainActivity : Activity() {
         // Voice and gesture preferences live in the central Configure menu.
         cardHost = col
         // ---------- language & voice ----------
-        val vc = card("Announcements, sound and gestures")
+        val vc = card("Sound and gestures")
         val langs = listOf("" to "Phone default", "en-IN" to "English (India)", "en-US" to "English (US)",
             "hi-IN" to "Hindi", "te-IN" to "Telugu", "kn-IN" to "Kannada", "ta-IN" to "Tamil")
         vc.addView(tv("Language", 13f, cMuted), lp(t = 10))
@@ -737,9 +737,27 @@ class MainActivity : Activity() {
                     TextToSpeech.QUEUE_FLUSH, null, "callpilot_voice_test")
             }
         }, lp(t = 8))
-        vc.addView(tv("Announcement ringtone library", 13f, cMuted), lp(t = 14))
-        vc.addView(tv("Add your own music or ringtone clips. They play quietly underneath the spoken caller announcement.", 12f, cMuted), lp(t = 4))
-        vc.addView(btn("＋ Add ringtone / music") {
+        val tracks = AnnouncementMusic.tracks(this)
+        val choices = listOf("Chime") + tracks.map { it.second } + "Random"
+        val current = when (sp.getInt("announcement_music_mode", 0)) {
+            1 -> tracks.indexOfFirst { it.first.toString() == sp.getString("announcement_music_selected", "") } + 1
+            2 -> choices.lastIndex
+            else -> 0
+        }
+        vc.addView(tv("Ringtone", 13f, cMuted), lp(t = 14))
+        vc.addView(spinner(choices, current) {
+            val mode = if (it == 0) 0 else if (it == choices.lastIndex) 2 else 1
+            sp.edit().putInt("announcement_music_mode", mode).apply()
+            if (mode == 1) AnnouncementMusic.select(this, tracks[it - 1].first)
+        }, lp(t = 4))
+        vc.addView(btn("Play") {
+            val track = AnnouncementMusic.choose(this)
+            if (track != null) try {
+                val p = android.media.MediaPlayer(); p.setDataSource(this, track.first); p.setVolume(0.35f, 0.35f)
+                p.setOnCompletionListener { it.release() }; p.prepare(); p.start()
+            } catch (e: Exception) { Toast.makeText(this, "Could not play this audio.", Toast.LENGTH_SHORT).show() }
+        }, lp(t = 6))
+        vc.addView(btn("Add your own music") {
             val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE); type = "audio/*"
                 putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
@@ -747,55 +765,21 @@ class MainActivity : Activity() {
             }
             try { startActivityForResult(pick, ringtonePickerRequest) } catch (e: Exception) { Toast.makeText(this, "No audio picker is available.", Toast.LENGTH_LONG).show() }
         }, lp(t = 6))
-        val ringtoneStatus = tv("", 12f, cMuted)
-        fun refreshRingtoneStatus() {
-            val tracks = AnnouncementMusic.tracks(this)
-            ringtoneStatus.text = if (tracks.isEmpty()) "No custom audio added yet." else tracks.joinToString("\\n") { "• " + it.second } + "\\n" + tracks.size + " audio file(s) available"
-        }
-        vc.addView(ringtoneStatus, lp(t = 5))
-        vc.addView(btn("Clear ringtone library") {
-            android.app.AlertDialog.Builder(this).setMessage("Remove all imported announcement audio from CallPilot?").setNegativeButton("Cancel", null).setPositiveButton("Remove") { _, _ -> AnnouncementMusic.clear(this); refreshRingtoneStatus() }.show()
-        }, lp(t = 4))
-        refreshRingtoneStatus()
-        vc.addView(tv("Playback", 13f, cMuted), lp(t = 12))
-        val playbackModes = listOf("Off — voice only", "Selected ringtone", "Random ringtone each call")
-        vc.addView(spinner(playbackModes, sp.getInt("announcement_music_mode", 0).coerceIn(0, 2)) { sp.edit().putInt("announcement_music_mode", it).apply() }, lp(t = 4))
-        val availableTracks = AnnouncementMusic.tracks(this)
-        vc.addView(tv("Selected audio", 12f, cMuted), lp(t = 8))
-        vc.addView(spinner(if (availableTracks.isEmpty()) listOf("No audio imported") else availableTracks.map { it.second },
-            availableTracks.indexOfFirst { it.first.toString() == sp.getString("announcement_music_selected", "") }.coerceAtLeast(0)) {
-            if (availableTracks.isNotEmpty()) AnnouncementMusic.select(this, availableTracks[it].first)
-        }, lp(t = 4))
-        vc.addView(tv("Choose Selected ringtone or Random ringtone each call to play imported audio alongside the spoken announcement.", 12f, cMuted), lp(t = 5))
-        vc.addView(btn("Preview selected / random audio") {
-            val track = AnnouncementMusic.choose(this)
-            if (track == null) Toast.makeText(this, "Add audio and enable playback first.", Toast.LENGTH_LONG).show() else try {
-                val p = android.media.MediaPlayer(); p.setDataSource(this, track.first); p.setVolume(0.35f, 0.35f); p.setOnCompletionListener { it.release() }; p.setOnErrorListener { mp, _, _ -> mp.release(); true }; p.prepare(); p.start()
-            } catch (e: Exception) { Toast.makeText(this, "Could not preview this audio.", Toast.LENGTH_SHORT).show() }
-        }, lp(t = 6))
-        vc.addView(tv("Music and announcement sync", 13f, cMuted), lp(t = 14))
-        val mixModes = listOf(
-            "Voice over music — keep ringtone/music playing quietly",
-            "Music break — pause other music while the voice speaks"
-        )
-        vc.addView(spinner(mixModes, sp.getInt("announcement_mix_mode", 0).coerceIn(0, 1)) {
-            sp.edit().putInt("announcement_mix_mode", it).apply()
-        }, lp(t = 4))
-        vc.addView(tv("The first mode asks Android to lower other audio under the announcement. The second asks Android to pause other music briefly, then resume it. Ringtone handling varies by phone, so use the demo and a real incoming-call test to compare.", 12f, cMuted), lp(t = 5))
+        if (tracks.any { it.first.scheme != "android.resource" })
+            vc.addView(btn("Remove added music") { AnnouncementMusic.clear(this); recreate() }, lp(t = 6))
         vc.addView(TextView(this).apply {
-            text = "Hands-free answer shortcuts (optional)"
+            text = "Gestures"
             textSize = 13f; setTextColor(cMuted)
         }, lp(t = 14))
-        vc.addView(sw("Shake phone to reject", "gesture_shake_answer", false,
-            "Shake firmly while the phone is ringing to decline the call. Disabled by default."))
+        vc.addView(sw("Shake twice to reject", "gesture_shake_answer", false,
+            "Two hard shakes while ringing"))
         vc.addView(sw("Double-tap the back of the phone", "gesture_backtap_answer", false,
-            "Tap the back twice while ringing. Requires Android phone-call permission; sensor detection varies by phone and case.") { enabled ->
+            "Tap the back twice to answer") { enabled ->
                 if (enabled && android.os.Build.VERSION.SDK_INT >= 26 && checkSelfPermission(Manifest.permission.ANSWER_PHONE_CALLS) != PackageManager.PERMISSION_GRANTED) {
                     requestPermissions(arrayOf(Manifest.permission.ANSWER_PHONE_CALLS), 78)
                 }
             })
-        vc.addView(tv("No motion-sensor permission is needed. Android may still block shake-to-reject on phones where CallPilot is not the default dialer. During a ringing call, Volume Down normally silences the ringtone; Power-button behavior depends on your phone.", 12f, cMuted), lp(t = 6))
-        vc.addView(btn("Demo incoming call announcement") {
+        vc.addView(btn("Try a demo call") {
             val demo = Intent(this, AssistantService::class.java).putExtra("preview", true)
             try {
                 if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(demo) else startService(demo)
@@ -803,7 +787,6 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Could not start the announcement demo: ${e.javaClass.simpleName}", Toast.LENGTH_LONG).show()
             }
         }, lp(t = 8))
-        vc.addView(tv("Announcement sound uses your phone's Text-to-speech engine and media volume. Use Test voice to preview the selected language and voice.", 12f, cMuted), lp(t = 6))
         cardHost = col
 
         // ---------- activity ----------
@@ -814,14 +797,14 @@ class MainActivity : Activity() {
 
 
         val scroll = ScrollView(this).apply { setBackgroundColor(cBg); isFillViewport = true; clipToPadding = false; addView(col) }
-        scroll.setOnApplyWindowInsetsListener { v, ins ->
-            @Suppress("DEPRECATION")
-            v.setPadding(0, ins.systemWindowInsetTop, 0, ins.systemWindowInsetBottom)
-            ins
-        }
         val shell = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setBackgroundColor(cBg)
             setPadding(dp(10), 0, dp(10), 0)
+        }
+        shell.setOnApplyWindowInsetsListener { v, ins ->
+            @Suppress("DEPRECATION")
+            v.setPadding(dp(10), ins.systemWindowInsetTop, dp(10), ins.systemWindowInsetBottom)
+            ins
         }
         shell.addView(scroll, LinearLayout.LayoutParams(-1, -1))
         setContentView(shell)
