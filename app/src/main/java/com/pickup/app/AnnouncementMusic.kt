@@ -9,7 +9,15 @@ import org.json.JSONObject
 object AnnouncementMusic {
     private const val PREFS_KEY = "announcement_music_library"
 
-    fun tracks(context: Context): List<Pair<Uri, String>> {
+    fun tracks(context: Context): List<Pair<Uri, String>> = builtIn(context) + imported(context)
+
+    /** Tones shipped with the app: res/raw/tone1, tone2, tone3. Missing files are skipped. */
+    private fun builtIn(context: Context) = (1..3).mapNotNull { i ->
+        val id = context.resources.getIdentifier("tone$i", "raw", context.packageName)
+        if (id == 0) null else Uri.parse("android.resource://${context.packageName}/raw/tone$i") to "CallPilot tone $i"
+    }
+
+    private fun imported(context: Context): List<Pair<Uri, String>> {
         val raw = Store.sp(context).getString(PREFS_KEY, "[]") ?: "[]"
         return try {
             val json = JSONArray(raw)
@@ -22,7 +30,7 @@ object AnnouncementMusic {
     }
 
     fun add(context: Context, uri: Uri, name: String) {
-        val all = tracks(context).filterNot { it.first == uri }.toMutableList()
+        val all = imported(context).filterNot { it.first == uri }.toMutableList()
         all.add(uri to name)
         save(context, all)
         if (Store.sp(context).getString("announcement_music_selected", null) == null)
@@ -30,14 +38,14 @@ object AnnouncementMusic {
     }
 
     fun remove(context: Context, uri: Uri) {
-        val remaining = tracks(context).filterNot { it.first == uri }
+        val remaining = imported(context).filterNot { it.first == uri }
         save(context, remaining)
         if (Store.sp(context).getString("announcement_music_selected", "") == uri.toString())
             Store.sp(context).edit().putString("announcement_music_selected", remaining.firstOrNull()?.first?.toString() ?: "").apply()
     }
 
     fun clear(context: Context) {
-        tracks(context).forEach { try { context.contentResolver.releasePersistableUriPermission(it.first, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { } }
+        imported(context).forEach { try { context.contentResolver.releasePersistableUriPermission(it.first, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { } }
         Store.sp(context).edit().putString(PREFS_KEY, "[]").putString("announcement_music_selected", "").apply()
     }
 
