@@ -46,10 +46,10 @@ class MainActivity : Activity() {
     private val ringtonePickerRequest = 731
 
     // ---- palette ----
-    private val cPrimary = Color.parseColor("#007AFF")
-    private val cPrimaryDark = Color.parseColor("#0051A8")
-    private val cTint = Color.parseColor("#EAF2FF")
-    private val cBg = Color.parseColor("#F2F2F7")
+    private val cPrimary = Color.parseColor("#00796B")
+    private val cPrimaryDark = Color.parseColor("#005B50")
+    private val cTint = Color.parseColor("#E0F2EF")
+    private val cBg = Color.parseColor("#F2F7F6")
     private val cCard = Color.WHITE
     private val cText = Color.parseColor("#1C1C1E")
     private val cMuted = Color.parseColor("#8E8E93")
@@ -512,11 +512,11 @@ class MainActivity : Activity() {
             setPadding(dp(18), dp(16), dp(18), dp(14))
             background = shape(cCard, 20, 1, cLine)
         }
-        profileHeader.addView(tv("Profile", 25f, cText, true))
-        profileHeader.addView(tv("Your CallPilot account and preferences", 13f, cMuted), lp(t = 3))
+        profileHeader.addView(tv("Settings", 25f, cText, true))
+        profileHeader.addView(tv("Call handling, account and updates", 13f, cMuted), lp(t = 3))
         val vaultRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(8), dp(10), dp(8)); background = shape(Color.parseColor("#176B61"), 18)
+            setPadding(dp(10), dp(8), dp(10), dp(8)); background = shape(Color.parseColor("#00796B"), 18)
         }
         vaultStatusDot = tv("●", 12f, Color.parseColor("#B8E2C7"), true)
         vaultStatusLabel = tv("Vault not connected", 12f, Color.WHITE, true).apply { setPadding(dp(7), 0, 0, 0) }
@@ -571,9 +571,6 @@ class MainActivity : Activity() {
         setup.addView(tv("Torch needs Camera permission. Find my device needs Location permission. Remote location while the app is closed may additionally need Allow all the time. CallPilot requests location only when you use Find my device; it does not continuously track. If Android has permanently denied a permission, open App permissions above and enable it manually. If Send SMS stays red: open App settings, tap the three dots, choose Allow restricted settings, then grant again.", 12f, cMuted), lp(t = 10))
 
         // ---------- central configuration menu ----------
-        val configure = card("Configure", "All call behaviour, gestures, announcements and voice preferences")
-        configure.addView(tv("Choose how CallPilot responds to calls and how spoken announcements sound. Options that Android restricts will explain their limits.", 13f, cMuted), lp(t = 6))
-        cardHost = configure
 
         // ---------- call rules ----------
         val rules = card("Call rules")
@@ -696,7 +693,7 @@ class MainActivity : Activity() {
             showVaultRegistration()
         }, lp(t = 8))
         // Weekly call schedules are part of Configure as well.
-        cardHost = configure
+        cardHost = col
         // ---------- schedules ----------
         Store.normalizeShifts(this)
         val sch = card("Weekly schedules", "VIPs and repeat callers still ring through")
@@ -708,7 +705,7 @@ class MainActivity : Activity() {
         schedule(sch, 5, "Custom", "Message (empty = default working text)")
 
         // Voice and gesture preferences live in the central Configure menu.
-        cardHost = configure
+        cardHost = col
         // ---------- language & voice ----------
         val vc = card("Announcements, sound and gestures")
         val langs = listOf("" to "Phone default", "en-IN" to "English (India)", "en-US" to "English (US)",
@@ -822,35 +819,11 @@ class MainActivity : Activity() {
             v.setPadding(0, ins.systemWindowInsetTop, 0, ins.systemWindowInsetBottom)
             ins
         }
-        // App navigation: Profile only. Call/SMS handling remains in background services.
-        val dock = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(dp(8), dp(7), dp(8), dp(7))
-            background = shape(Color.WHITE, 24, 1, Color.parseColor("#E5E5EA"))
-            elevation = dp(8).toFloat()
-        }
-        fun dockItem(iconRes: Int, title: String, selected: Boolean = false, action: () -> Unit) {
-            val item = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-                isClickable = true; isFocusable = true; contentDescription = title
-                setOnClickListener { action() }; setPadding(dp(5), dp(3), dp(5), dp(3))
-            }
-            val icon = ImageView(this).apply {
-                setImageResource(iconRes)
-                imageTintList = ColorStateList.valueOf(if (selected) cPrimary else cMuted)
-            }
-            item.addView(icon, LinearLayout.LayoutParams(dp(25), dp(25)))
-            item.addView(tv(title, 10f, if (selected) cPrimary else cMuted, selected), lp(t = 2))
-            dock.addView(item, LinearLayout.LayoutParams(0, dp(48), 1f))
-        }
         val shell = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setBackgroundColor(cBg)
-            setPadding(dp(10), 0, dp(10), dp(5))
+            setPadding(dp(10), 0, dp(10), 0)
         }
-        shell.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        dockItem(android.R.drawable.ic_menu_manage, "Profile", true) { scroll.smoothScrollTo(0, 0) }
-        shell.addView(dock, LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(5) })
+        shell.addView(scroll, LinearLayout.LayoutParams(-1, -1))
         setContentView(shell)
         // Prevent labels and controls from colliding on narrow screens or with large
         // Android display/font settings. Single-line text shrinks only as much as needed;
@@ -1198,6 +1171,7 @@ class MainActivity : Activity() {
             text = vTxt; textSize = 12f; setTextColor(if (voice.isNotBlank() && voice != "ok") cBad else cMuted); setPadding(0, dp(6), 0, 0)
         })
         val good = items.count { it.first }
+        readyPill.visibility = if (good == items.size) View.GONE else View.VISIBLE
         readyPill.text = if (good == items.size) "\u2713 All set" else "$good of ${items.size} ready - finish Setup"
         readyPill.background = shape(if (good == items.size) Color.parseColor("#34C759") else Color.parseColor("#E65100"), 20)
         setupCard.visibility = if (good == items.size) View.GONE else View.VISIBLE
