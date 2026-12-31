@@ -7,11 +7,8 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.view.View
 import android.widget.RemoteViews
-import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 /** Home-screen widget: status, busy timer and stop controls. */
 class PickupWidget : AppWidgetProvider() {
@@ -53,12 +50,11 @@ class PickupWidget : AppWidgetProvider() {
         private fun broadcast(c: Context, action: String, code: Int) =
             PendingIntent.getBroadcast(c, code, Intent(c, PickupWidget::class.java).setAction(action), FLAGS)
 
-            /** "8:00 PM", or "tomorrow 8:00 PM" when it is not today. */
-            private fun at(c: Context, ms: Long): String {
-                val t = android.text.format.DateFormat.getTimeFormat(c).format(Date(ms))
-                val a = java.util.Calendar.getInstance().apply { timeInMillis = ms }; val n = java.util.Calendar.getInstance()
-                return if (a.get(java.util.Calendar.DAY_OF_YEAR) == n.get(java.util.Calendar.DAY_OF_YEAR) && a.get(java.util.Calendar.YEAR) == n.get(java.util.Calendar.YEAR)) t else "tomorrow $t"
-            }
+        /** "8:00 PM", or "tomorrow 8:00 PM" when it is not today. */
+        private fun at(c: Context, ms: Long): String {
+            val t = android.text.format.DateFormat.getTimeFormat(c).format(Date(ms))
+            return if (android.text.format.DateUtils.isToday(ms)) t else "tomorrow $t"
+        }
 
         fun build(c: Context): RemoteViews {
             val v = RemoteViews(c.packageName, R.layout.widget_pickup)
@@ -67,6 +63,7 @@ class PickupWidget : AppWidgetProvider() {
             val on = Store.flag(c, "enabled", true)
             val off = Net.offline(c)
             val curSch = Store.activeSchedule(c)
+            val busyUntil = Store.busyUntil(c)
             // battery level (read when the widget refreshes: every ~15 min, and on every change of busy / offline)
             var lvl = -1; var chg = false
             try {
@@ -81,12 +78,13 @@ class PickupWidget : AppWidgetProvider() {
             v.setTextViewText(R.id.battery, if (lvl < 0) "" else (if (chg) "⚡" else "") + lvl + "%")
             v.setTextColor(R.id.battery, if (lvl in 0..15 && !chg) bad else good)
             v.setTextViewText(R.id.status, when {
-                !on -> "Pickup OFF · calls ring normally"
+                !on -> "CallPilot off · calls ring normally"
+                busyUntil > System.currentTimeMillis() -> "Busy until " + at(c, busyUntil)
                 curSch != null -> Store.scheduleName(c, curSch) + " until " + at(c, Store.scheduleEnd(c, curSch))
                 else -> "Listening for calls"
             })
             v.setTextColor(R.id.status, if (on) good else bad)
-            v.setTextViewText(R.id.power, if (on) "Pickup on" else "Pickup off")
+            v.setTextViewText(R.id.power, if (on) "CallPilot on" else "CallPilot off")
             v.setTextColor(R.id.power, if (on) good else bad)
             v.setOnClickPendingIntent(R.id.power, broadcast(c, ACTION_POWER, 96))
             v.setTextViewText(R.id.offline, if (off) "Offline" else "Online")
@@ -118,11 +116,11 @@ class PickupWidget : AppWidgetProvider() {
                 val p = broadcast(c, ACTION_REFRESH, 91)
                 val until = Store.busyUntil(c)
                 if (until > System.currentTimeMillis()) am.set(AlarmManager.RTC_WAKEUP, until + 500, p) else am.cancel(p)
-                      // also when a weekly schedule starts or ends, so the status line stays right
-                      val p2 = broadcast(c, ACTION_REFRESH, 100)
-                      val cur = Store.activeSchedule(c)
-                      val edge = if (cur != null) Store.scheduleEnd(c, cur) else Store.nextSchedule(c)?.second
-                      if (edge != null) am.set(AlarmManager.RTC_WAKEUP, edge + 500, p2) else am.cancel(p2)
+                // also when a weekly schedule starts or ends, so the status line stays right
+                val p2 = broadcast(c, ACTION_REFRESH, 100)
+                val cur = Store.activeSchedule(c)
+                val edge = if (cur != null) Store.scheduleEnd(c, cur) else Store.nextSchedule(c)?.second
+                if (edge != null) am.set(AlarmManager.RTC_WAKEUP, edge + 500, p2) else am.cancel(p2)
             } catch (e: Exception) { }
         }
     }
