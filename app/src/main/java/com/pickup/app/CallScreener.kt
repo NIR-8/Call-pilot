@@ -34,6 +34,12 @@ class CallScreener : CallScreeningService() {
         } catch (_: Exception) { false }
     }
 
+    /** Silent or vibrate only. With Do Not Disturb on, the phone's own priority rules decide. */
+    private fun silentWithoutDnd(): Boolean = try {
+        getSystemService(AudioManager::class.java).ringerMode != AudioManager.RINGER_MODE_NORMAL &&
+            Settings.Global.getInt(contentResolver, "zen_mode", 0) == 0
+    } catch (_: Exception) { false }
+
     /** Plays the CallPilot tone on the alarm stream. False leaves the call to the phone. */
     private fun ringLoud(number: String): Boolean {
         val tone = AnnouncementMusic.choose(this) ?: return false
@@ -102,7 +108,7 @@ class CallScreener : CallScreeningService() {
         val sub = subId(details.accountHandle)
         if (sub != null) Store.rememberSub(this, k, sub)
 
-        if (Store.flag(this, "vip_loud", false) && Store.isVip(this, number) && !announcementAllowed() && ringLoud(number)) {
+        if (Store.flag(this, "vip_loud", false) && Store.isVip(this, number) && silentWithoutDnd() && ringLoud(number)) {
             respond(details, CallResponse.Builder().setSilenceCall(true).build()); return
         }
         if (Store.flag(this, "vipring", true) && Store.isVip(this, number)) {
