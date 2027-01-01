@@ -40,6 +40,9 @@ class AssistantService : Service() {
     private var known = true
     private var vip = false
     private var loud = false
+    private var silenced = false
+    private var keySession: android.media.session.MediaSession? = null
+    private var keyReceiver: android.content.BroadcastReceiver? = null
     private var test = false
     private var preview = false
     private var eff = ""
@@ -114,6 +117,8 @@ class AssistantService : Service() {
             Store.log(this, "Call-state watcher could not start; custom ringtone will stop at its safety timeout.")
         }
         // Start the selected ringtone immediately, before asynchronous TTS initialization.
+        silenced = false
+        if (!demo) watchKeys()
         if (customRingtone) startBackingMusic()
         // A loud VIP ring on silent/vibrate plays the tone only, with no spoken announcement.
         if (!loud) {
@@ -271,6 +276,7 @@ class AssistantService : Service() {
     }
 
     private fun speakTts(text: String) {
+        if (silenced) return
         val t = tts ?: return
         requestAnnouncementAudioFocus()
         startBackingMusic()
@@ -300,6 +306,7 @@ class AssistantService : Service() {
 
     /** Plays the CallPilot ringtone continuously until the call ends. */
     private fun startBackingMusic(fallback: android.net.Uri? = null) {
+        if (silenced) return
         if (backingMusic != null) return
         val uri = fallback ?: ringtoneUri.takeIf { it.isNotBlank() }?.let { android.net.Uri.parse(it) }
             ?: AnnouncementMusic.choose(this)?.first ?: return
@@ -334,6 +341,7 @@ class AssistantService : Service() {
     }
 
     private fun startVibration() {
+        if (silenced) return
         if (!loud && getSystemService(AudioManager::class.java)?.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
         try {
             @Suppress("DEPRECATION")
@@ -471,7 +479,58 @@ class AssistantService : Service() {
         stopSelf()
     }
 
+    /** Volume or power button while ringing: stop the sound and vibration, keep the call ringing. */
+    private fun silenceRing() {
+        if (silenced || destroyed) return
+        silenced = true
+        try { tts?.stop(); mp?.release(); mp = null; stopBackingMusic() } catch (_: Exception) { }
+        stopVibration()
+        releaseAnnouncementAudioFocus()
+        Store.log(this, "  -> ringing silenced by button")
+    }
+
+    private fun watchKeys() {
+        stopWatchingKeys()
+        val started = android.os.SystemClock.elapsedRealtime()
+        try {
+            val r = object : android.content.BroadcastReceiver() {
+                override fun onReceive(c: android.content.Context, i: Intent) {
+                    // Ignore volume changes Android makes itself as the call starts.
+                    if (android.os.SystemClock.elapsedRealtime() - started < 800L) return
+                    val now = i.getIntExtra("android.media.EXTRA_VOLUME_STREAM_VALUE", -1)
+                    val before = i.getIntExtra("android.media.EXTRA_PREV_VOLUME_STREAM_VALUE", -1)
+                    if (i.action == Intent.ACTION_SCREEN_OFF || now != before) silenceRing()
+                }
+            }
+            val filter = android.content.IntentFilter("android.media.VOLUME_CHANGED_ACTION")
+            filter.addAction(Intent.ACTION_SCREEN_OFF)
+            androidx.core.content.ContextCompat.registerReceiver(this, r, filter,
+                androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
+            keyReceiver = r
+        } catch (_: Exception) { }
+        // Also catches volume keys when the level is already at its limit.
+        try {
+            keySession = android.media.session.MediaSession(this, "CallPilotRing").apply {
+                setPlaybackState(android.media.session.PlaybackState.Builder()
+                    .setState(android.media.session.PlaybackState.STATE_PLAYING, 0L, 1f).build())
+                setPlaybackToRemote(object : android.media.VolumeProvider(
+                    android.media.VolumeProvider.VOLUME_CONTROL_RELATIVE, 100, 50) {
+                    override fun onAdjustVolume(direction: Int) { if (direction != 0) h.post { silenceRing() } }
+                })
+                isActive = true
+            }
+        } catch (_: Exception) { }
+    }
+
+    private fun stopWatchingKeys() {
+        try { keyReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) { }
+        keyReceiver = null
+        try { keySession?.release() } catch (_: Exception) { }
+        keySession = null
+    }
+
     override fun onDestroy() {
+        stopWatchingKeys()
         destroyed = true
         finished = true
         stopAnswerGestures()
