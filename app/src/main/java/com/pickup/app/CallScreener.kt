@@ -34,6 +34,24 @@ class CallScreener : CallScreeningService() {
         } catch (_: Exception) { false }
     }
 
+    /** Plays the CallPilot tone on the alarm stream. False leaves the call to the phone. */
+    private fun ringLoud(number: String): Boolean {
+        val tone = AnnouncementMusic.choose(this) ?: return false
+        if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) return false
+        if (getSystemService(TelephonyManager::class.java).callState == TelephonyManager.CALL_STATE_OFFHOOK) return false
+        return try {
+            Notifier.ask(this, number)
+            ContextCompat.startForegroundService(this, Intent(this, AssistantService::class.java)
+                .putExtra("number", number).putExtra("custom_ringtone", true).putExtra("loud", true)
+                .putExtra("ringtone_uri", tone.first.toString()))
+            Store.log(this, "  -> VIP on silent/vibrate: ringing aloud with CallPilot tone")
+            true
+        } catch (e: Exception) {
+            Store.log(this, "  ! VIP loud ring failed (${e.javaClass.simpleName})")
+            false
+        }
+    }
+
     /** Handled calls either ring out silently (no busy tone; carrier voicemail can pick up) or are rejected (busy tone). */
     private fun declineResponse(skipNotification: Boolean = false): CallResponse {
         val b = CallResponse.Builder()
@@ -84,6 +102,9 @@ class CallScreener : CallScreeningService() {
         val sub = subId(details.accountHandle)
         if (sub != null) Store.rememberSub(this, k, sub)
 
+        if (Store.flag(this, "vip_loud", false) && Store.isVip(this, number) && !announcementAllowed() && ringLoud(number)) {
+            respond(details, CallResponse.Builder().setSilenceCall(true).build()); return
+        }
         if (Store.flag(this, "vipring", true) && Store.isVip(this, number)) {
             Store.log(this, "  -> VIP, rang normally")
             if (Store.flag(this, "viptext", true)) {

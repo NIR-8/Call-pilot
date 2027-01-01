@@ -39,6 +39,7 @@ class AssistantService : Service() {
     private var who = ""
     private var known = true
     private var vip = false
+    private var loud = false
     private var test = false
     private var preview = false
     private var eff = ""
@@ -88,6 +89,7 @@ class AssistantService : Service() {
         who = if (preview) "Dad" else if (test) "Test caller" else Notifier.name(this, number)
         known = demo || Notifier.lookup(this, number) != null
         vip = !demo && Store.isVip(this, number)
+        loud = i?.getBooleanExtra("loud", false) ?: false
         Notifier.channel(this)
         val n = NotificationCompat.Builder(this, Notifier.CH)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
@@ -113,11 +115,14 @@ class AssistantService : Service() {
         }
         // Start the selected ringtone immediately, before asynchronous TTS initialization.
         if (customRingtone) startBackingMusic()
-        lateinit var createdTts: TextToSpeech
-        createdTts = TextToSpeech(this) { status ->
-            if (tts === createdTts) onTtsInit(status, createdTts)
+        // A loud VIP ring on silent/vibrate plays the tone only, with no spoken announcement.
+        if (!loud) {
+            lateinit var createdTts: TextToSpeech
+            createdTts = TextToSpeech(this) { status ->
+                if (tts === createdTts) onTtsInit(status, createdTts)
+            }
+            tts = createdTts
         }
-        tts = createdTts
         // A missing/failed phone-state callback must never leave a looping ringtone
         // running forever. Normal call-state events stop it sooner when available.
         h.postDelayed({
@@ -302,7 +307,7 @@ class AssistantService : Service() {
             val player = MediaPlayer()
             backingMusic = player
             player.setAudioAttributes(AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                .setUsage(if (loud) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             player.setDataSource(this, uri)
             player.isLooping = true
@@ -329,7 +334,7 @@ class AssistantService : Service() {
     }
 
     private fun startVibration() {
-        if (getSystemService(AudioManager::class.java)?.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
+        if (!loud && getSystemService(AudioManager::class.java)?.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
         try {
             @Suppress("DEPRECATION")
             getSystemService(Vibrator::class.java)?.vibrate(

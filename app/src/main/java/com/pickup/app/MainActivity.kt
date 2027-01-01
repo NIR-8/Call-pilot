@@ -580,6 +580,7 @@ class MainActivity : Activity() {
         rules.addView(btn("Manage coworkers") { managePeople(false) }, lp(t = 6))
         space(rules, 6)
         rules.addView(sw("VIP calls ring normally", "vipring", true, "Skips the voice assistant"))
+        rules.addView(sw("VIPs ring on silent and vibrate", "vip_loud", false, "Plays your CallPilot tone at alarm volume"))
         rules.addView(sw("Text VIPs when I'm at work", "viptext", true, "VIPs still ring through, and also get your shift message (once per 3 hours). Not sent in busy mode"))
         rules.addView(sw("Repeat callers ring through", "repeat", true, "Same person calls twice within 3 minutes"))
         rules.addView(sw("Auto-decline unknown callers", "blockunknown", false, "Numbers not in your contacts"))
