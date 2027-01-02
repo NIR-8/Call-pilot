@@ -9,14 +9,13 @@ import android.provider.ContactsContract
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
-import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
 import java.util.Locale
 
 /**
- * Lets the user choose how auto replies greet specific people (for example "Ravi Sir").
+ * Lets the user choose how auto replies greet specific people.
  * Anyone without a greeting name simply gets a plain "Hello,".
  */
 object GreetingNames {
@@ -47,7 +46,7 @@ object GreetingNames {
         val visible = mutableListOf<Person>()
         val panel = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(8), dp(14), dp(8)) }
         panel.addView(TextView(a).apply {
-            text = "Auto replies say plain \"Hello,\" to everyone. Tap a contact to give them a greeting name such as \"Ravi Sir\". Contacts with a greeting name are listed first."
+            text = "Auto replies say plain \"Hello,\" to everyone. Tap a contact to give them a greeting name. Contacts with a greeting name are listed first."
             textSize = 12f; setTextColor(Color.parseColor("#8E8E93")); setPadding(0, 0, 0, dp(8))
         })
         val search = EditText(a).apply { hint = "Search by contact name or number"; setSingleLine(true) }
@@ -89,7 +88,7 @@ object GreetingNames {
         list.setOnItemClickListener { _, _, pos, _ ->
             val p = visible[pos]
             val input = EditText(a).apply {
-                hint = "e.g. Ravi Sir"; setSingleLine(true)
+                hint = "Greeting name"; setSingleLine(true)
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
                 setText(Store.greetingFor(a, p.number).orEmpty())
                 setSelection(text.length)

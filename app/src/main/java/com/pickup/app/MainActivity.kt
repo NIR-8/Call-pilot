@@ -337,7 +337,7 @@ class MainActivity : Activity() {
         rules.addView(btn("VIP callers") { managePeople(true) }, lp(t = 8))
         rules.addView(btn("Coworkers") { managePeople(false) }, lp(t = 6))
         rules.addView(btn("Greeting names") { GreetingNames.show(this) }, lp(t = 6))
-        rules.addView(tv("Auto replies say a plain \"Hello,\" unless you give a contact a greeting name such as \"Shetty Sir\".", 12f, cMuted), lp(t = 8))
+        rules.addView(tv("Auto replies say a plain \"Hello,\" unless you give a contact a greeting name.", 12f, cMuted), lp(t = 8))
 
         // ---------- schedules ----------
         Store.normalizeShifts(this)
