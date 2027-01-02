@@ -12,19 +12,39 @@ object Store {
     fun text(c: Context, name: String, def: String): String =
         sp(c).getString(name, null)?.takeIf { it.isNotBlank() } ?: def
 
+    /**
+     * Greeting names are opt-in. The saved contact name is never used in a reply, because
+     * saved names are often a surname or nickname ("Shetty") and would sound rude to an elder.
+     * Only a number with a greeting name set here (for example "Shetty Sir") is greeted by name.
+     */
+    fun greetings(c: Context): List<Pair<String, String>> =
+        (sp(c).getString("greet_names", "") ?: "").split("\n").filter { it.contains("|") }
+            .map { it.substringBefore("|") to it.substringAfter("|") }
+
+    fun greetingFor(c: Context, number: String): String? {
+        val k = key(number)
+        if (k.isEmpty()) return null
+        return greetings(c).firstOrNull { it.first == k }?.second?.trim()?.takeIf { it.isNotBlank() }
+    }
+
+    fun setGreeting(c: Context, number: String, name: String) {
+        val k = key(number)
+        if (k.isEmpty()) return
+        val clean = name.replace("\n", " ").replace("|", " ").trim()
+        val l = greetings(c).filter { it.first != k } + (if (clean.isBlank()) emptyList() else listOf(k to clean))
+        sp(c).edit().putString("greet_names", l.joinToString("\n") { "${it.first}|${it.second}" }).apply()
+    }
+
+    fun removeGreeting(c: Context, k: String) = setGreeting(c, k, "")
 
     /**
-     * Personalize every automatic courtesy SMS for its recipient.
-     * Custom messages may use {name}, {caller}, and {situation}; otherwise a natural
-     * recipient-specific greeting is added. Unknown numbers get a neutral greeting.
+     * Personalize every automatic courtesy SMS.
+     * Custom messages may use {name}, {caller}, and {situation}. The greeting is neutral
+     * ("Hello,") unless the number has a greeting name set by the user.
      */
     fun personalizedReply(c: Context, number: String, situation: String, template: String): String {
-        val contactName = try { Notifier.lookup(c, number)?.trim()?.takeIf { it.isNotBlank() } } catch (_: Exception) { null }
-        val savedName = coworkers(c).firstOrNull { key(it.first) == key(number) }?.second?.trim()
-        val fullName = contactName?.takeIf { it.isNotBlank() && it != number } ?: savedName?.takeIf { it.isNotBlank() }
-        // Skip initials and titles: "T V Manoj" and "Dr. Ravi" must not become "T" or "Dr".
-        val firstName = fullName?.split(Regex("[\\s.]+"))
-            ?.firstOrNull { it.length > 1 && it.any(Char::isLetter) && it.lowercase(Locale.ROOT) !in setOf("mr", "mrs", "ms", "dr") }.orEmpty()
+        val greet = greetingFor(c, number)
+        val firstName = greet.orEmpty()
         val context = when (situation) {
             "busy_line" -> "already on another call"
             "busy" -> "temporarily busy"
@@ -34,8 +54,8 @@ object Store {
             else -> "unavailable right now"
         }
         var body = template.trim()
-            .replace("{name}", firstName.ifBlank { "there" }, ignoreCase = true)
-            .replace("{caller}", fullName ?: "there", ignoreCase = true)
+            .replace("{name}", greet ?: "there", ignoreCase = true)
+            .replace("{caller}", greet ?: "there", ignoreCase = true)
             .replace("{situation}", context, ignoreCase = true)
         if (body.isBlank()) body = "I'm unavailable right now, but I'll get back to you as soon as I can."
         val hasPersonalizationToken = template.contains("{name}", true) ||
