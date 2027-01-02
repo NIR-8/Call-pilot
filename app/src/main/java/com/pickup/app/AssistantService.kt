@@ -8,12 +8,6 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
-import kotlin.math.abs
-import kotlin.math.sqrt
 import android.os.*
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -51,15 +45,6 @@ class AssistantService : Service() {
     private var startAt = 0L
     private var sawRinging = false
     private var tcb: Any? = null
-    private var sensorManager: SensorManager? = null
-    private var motionSensor: Sensor? = null
-    private var lastShakeAt = 0L
-    private var lastBackTapAt = 0L
-    private var lastBackTapPairAt = 0L
-    private var lastX = 0f
-    private var lastY = 0f
-    private var lastZ = 0f
-    private var gestureListener: SensorEventListener? = null
 
     override fun onBind(i: Intent?): IBinder? = null
 
@@ -71,14 +56,7 @@ class AssistantService : Service() {
         tts = null
         mp = null
         backingMusic = null
-        try {
-            val previous = tcb
-            val tm = getSystemService(TelephonyManager::class.java)
-            if (previous != null && Build.VERSION.SDK_INT >= 31 && previous is TelephonyCallback)
-                tm.unregisterTelephonyCallback(previous)
-            else if (previous is PhoneStateListener) @Suppress("DEPRECATION") tm.listen(previous, PhoneStateListener.LISTEN_NONE)
-        } catch (_: Exception) { }
-        tcb = null
+        unwatchCall()
         finished = false
         destroyed = false
         speaking = false
@@ -112,7 +90,6 @@ class AssistantService : Service() {
         stopVibration()
         if (customRingtone && !demo) startVibration()
         val callWatchStarted = if (!demo) watchCall() else false
-        if (!demo) startAnswerGestures()
         if (customRingtone && !demo && !callWatchStarted) {
             Store.log(this, "Call-state watcher could not start; custom ringtone will stop at its safety timeout.")
         }
@@ -172,13 +149,10 @@ class AssistantService : Service() {
             override fun onDone(u: String?) {
                 h.post {
                     if (tts === source && u == "announcement") {
-                        val keepForGestures = !test && !preview &&
-                            (Store.flag(this@AssistantService, "gesture_shake_answer", false) ||
-                             Store.flag(this@AssistantService, "gesture_backtap_answer", false))
                         if (!customRingtone) stopBackingMusic()
                         releaseAnnouncementAudioFocus()
                         duckRingtone(false)
-                        if (!keepForGestures && !customRingtone) stopSelf()
+                        if (!customRingtone) stopSelf()
                     }
                 }
             }
@@ -382,89 +356,15 @@ class AssistantService : Service() {
         }
     }
 
-
-    /**
-     * Optional, local-only motion shortcuts. No microphone, network, or accessibility
-     * service is used. Both shortcuts are opt-in and only act while this service is
-     * tracking a real ringing call.
-     */
-    private fun startAnswerGestures() {
-        val prefs = Store.sp(this)
-        if (!prefs.getBoolean("gesture_shake_answer", false) &&
-            !prefs.getBoolean("gesture_backtap_answer", false)) return
-        val manager = getSystemService(SensorManager::class.java) ?: return
-        val sensor = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
-        sensorManager = manager
-        motionSensor = sensor
-        lastShakeAt = 0L
-        lastBackTapAt = 0L
-        lastBackTapPairAt = 0L
-        val listener = object : SensorEventListener {
-            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
-            override fun onSensorChanged(event: SensorEvent) {
-                if (finished || destroyed || !sawRinging) return
-                val x = event.values[0]
-                val y = event.values[1]
-                val z = event.values[2]
-                val now = android.os.SystemClock.elapsedRealtime()
-                val dx = abs(x - lastX)
-                val dy = abs(y - lastY)
-                val dz = abs(z - lastZ)
-                lastX = x; lastY = y; lastZ = z
-
-                if (prefs.getBoolean("gesture_shake_answer", false) &&
-                    sqrt((dx * dx + dy * dy).toDouble()) > 24.0 &&
-                    now - lastShakeAt > 450L) {
-                    // Two separate hard shakes within 2 seconds; a single jolt only buzzes.
-                    val second = lastShakeAt > 0L && now - lastShakeAt < 2000L
-                    lastShakeAt = now
-                    if (second) { rejectFromGesture("double shake"); return }
-                    @Suppress("DEPRECATION")
-                    getSystemService(android.os.Vibrator::class.java)?.vibrate(80L)
-                }
-
-                // A sharp pair of back-panel taps produces two brief Z-axis impulses.
-                if (prefs.getBoolean("gesture_backtap_answer", false) && dz > 16f && dx < 6f && dy < 6f) {
-                    if (lastBackTapAt > 0L && now - lastBackTapAt in 90L..480L &&
-                        now - lastBackTapPairAt > 1400L) {
-                        lastBackTapPairAt = now
-                        lastBackTapAt = 0L
-                        answerFromGesture("double-back-tap")
-                    } else lastBackTapAt = now
-                }
-            }
-        }
-        gestureListener = listener
-        manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
-    }
-
-    private fun rejectFromGesture(source: String) {
-        if (finished || destroyed || !sawRinging || number.isBlank()) return
-        finished = true
-        stopAnswerGestures()
-        Store.log(this, "Incoming call rejected by $source gesture")
-        Actions.run(this, "DECLINE", number)
-        h.removeCallbacksAndMessages(null)
-        try { tts?.stop(); mp?.stop() } catch (_: Exception) { }
-        stopSelf()
-    }
-
-    private fun answerFromGesture(source: String) {
-        if (finished || destroyed || !sawRinging || number.isBlank()) return
-        finished = true
-        stopAnswerGestures()
-        Store.log(this, "Incoming call answered by $source gesture")
-        Actions.run(this, "ANSWER", number)
-        h.removeCallbacksAndMessages(null)
-        try { tts?.stop(); mp?.stop() } catch (_: Exception) { }
-        stopSelf()
-    }
-
-    private fun stopAnswerGestures() {
-        try { gestureListener?.let { sensorManager?.unregisterListener(it) } } catch (_: Exception) { }
-        gestureListener = null
-        sensorManager = null
-        motionSensor = null
+    private fun unwatchCall() {
+        try {
+            val c = tcb
+            val tm = getSystemService(TelephonyManager::class.java)
+            if (c != null && Build.VERSION.SDK_INT >= 31 && c is TelephonyCallback)
+                tm.unregisterTelephonyCallback(c)
+            else if (c is PhoneStateListener) @Suppress("DEPRECATION") tm.listen(c, PhoneStateListener.LISTEN_NONE)
+        } catch (_: Throwable) { }
+        tcb = null
     }
 
     private fun callState(state: Int) {
@@ -472,14 +372,13 @@ class AssistantService : Service() {
         if (state == TelephonyManager.CALL_STATE_RINGING) { sawRinging = true; return }
         if (!sawRinging && android.os.SystemClock.elapsedRealtime() - startAt < 2500) return
         finished = true
-        stopAnswerGestures()
         h.removeCallbacksAndMessages(null)
         try { tts?.stop(); mp?.stop(); stopBackingMusic() } catch (e: Exception) { }
         try { getSystemService(NotificationManager::class.java).cancel(Notifier.NID) } catch (e: Exception) { }
         stopSelf()
     }
 
-    /** Volume or power button while ringing: stop the sound and vibration, keep the call ringing. */
+    /** A volume button while ringing: stop the sound and vibration, keep the call ringing. */
     private fun silenceRing() {
         if (silenced || destroyed) return
         silenced = true
@@ -489,6 +388,10 @@ class AssistantService : Service() {
         Store.log(this, "  -> ringing silenced by button")
     }
 
+    /**
+     * Only a deliberate volume press silences the ring. The screen turning off (timeout or
+     * proximity sensor) and changes to media or other volumes must not.
+     */
     private fun watchKeys() {
         stopWatchingKeys()
         val started = android.os.SystemClock.elapsedRealtime()
@@ -497,13 +400,13 @@ class AssistantService : Service() {
                 override fun onReceive(c: android.content.Context, i: Intent) {
                     // Ignore volume changes Android makes itself as the call starts.
                     if (android.os.SystemClock.elapsedRealtime() - started < 800L) return
+                    if (i.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1) != AudioManager.STREAM_RING) return
                     val now = i.getIntExtra("android.media.EXTRA_VOLUME_STREAM_VALUE", -1)
                     val before = i.getIntExtra("android.media.EXTRA_PREV_VOLUME_STREAM_VALUE", -1)
-                    if (i.action == Intent.ACTION_SCREEN_OFF || now != before) silenceRing()
+                    if (now != before) silenceRing()
                 }
             }
             val filter = android.content.IntentFilter("android.media.VOLUME_CHANGED_ACTION")
-            filter.addAction(Intent.ACTION_SCREEN_OFF)
             androidx.core.content.ContextCompat.registerReceiver(this, r, filter,
                 androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
             keyReceiver = r
@@ -533,18 +436,11 @@ class AssistantService : Service() {
         stopWatchingKeys()
         destroyed = true
         finished = true
-        stopAnswerGestures()
         stopVibration()
         h.removeCallbacksAndMessages(null)
         try { tts?.stop(); tts?.shutdown(); mp?.release(); stopBackingMusic() } catch (e: Exception) { }
         releaseAnnouncementAudioFocus()
-        try {
-            val c = tcb
-            val tm = getSystemService(TelephonyManager::class.java)
-            if (c != null && Build.VERSION.SDK_INT >= 31 && c is TelephonyCallback)
-                tm.unregisterTelephonyCallback(c)
-            else if (c is PhoneStateListener) @Suppress("DEPRECATION") tm.listen(c, PhoneStateListener.LISTEN_NONE)
-        } catch (e: Throwable) { }
+        unwatchCall()
         super.onDestroy()
     }
 }
